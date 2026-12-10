@@ -10,7 +10,6 @@ nazarick/
 ├── AGENTS.md                   # Guidance for AI coding agents (CLAUDE.md imports it)
 ├── on-chain/                   # Aiken
 ├── off-chain/                  # MeshJS (TypeScript)
-├── devnet/                     # Yaci DevKit (TypeScript)
 ├── blueprint/                  # CIP-57 Plutus blueprint (drop or build plutus.json here)
 ├── spec/                       # Protocol specification (plain Markdown)
 └── README.md
@@ -46,14 +45,6 @@ The `off-chain/` directory contains the transaction building and submission logi
 ```bash
 just build-off-chain
 just test-off-chain
-```
-
-## Devnet: Yaci DevKit
-
-The `devnet/` directory runs a local throwaway chain via Yaci DevKit. `just test-integration` spins it up, runs an integration smoke test, and tears it down; `just -f devnet/Justfile dev` starts a persistent devnet that off-chain components connect to automatically (via `.env`).
-
-```bash
-just test-integration
 ```
 
 ## Network
