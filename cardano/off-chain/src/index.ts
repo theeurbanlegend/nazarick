@@ -9,4 +9,4 @@
 // bundle.
 export * from "./contract.js";
 export * from "./settings.js";
-export * from "./ledger-trees.js";
+export * from "./ledger.js";

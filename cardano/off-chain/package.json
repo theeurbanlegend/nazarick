@@ -1,7 +1,7 @@
 {
   "name": "nazarick-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard + contracts-library Settings bindings for nazarick — importable as a library",
+  "description": "Off-chain GiftCard + contracts-library Settings bindings for nazarick \u2014 importable as a library",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -14,6 +14,16 @@
     "./node": {
       "types": "./dist/node.d.ts",
       "import": "./dist/node.js"
+    },
+    "./ledger": {
+      "import": {
+        "types": "./dist/ledger.d.ts",
+        "default": "./dist/ledger.js"
+      },
+      "require": {
+        "types": "./dist/cjs/ledger.d.ts",
+        "default": "./dist/cjs/ledger.js"
+      }
     }
   },
   "files": [
@@ -25,7 +35,7 @@
   "scripts": {
     "bundle-blueprint": "node scripts/bundle-blueprint.mjs",
     "prebuild": "npm run bundle-blueprint",
-    "build": "tsc",
+    "build": "tsc && tsc -p tsconfig.cjs.json && node scripts/mark-cjs.mjs",
     "pretypecheck": "npm run bundle-blueprint",
     "typecheck": "tsc --noEmit",
     "prestart": "npm run bundle-blueprint",
