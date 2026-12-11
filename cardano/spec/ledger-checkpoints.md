@@ -1,6 +1,6 @@
 # Ledger checkpoints: specification
 
-Status: **K0 complete** (11 Dec 2026).
+Status: **K2 complete** (11 Dec 2026).
 - §2–§4 and §6's proof shape are decided, and the costs (§8) are measured on the devnet.
 - The K1 validator is written (`validators/checkpoint.ak`).
 - Left for K2: the exact off-chain TypeScript types (§6).
@@ -124,38 +124,70 @@ Built with `@aiken-lang/merkle-patricia-forestry`. Same events ⇒ same roots (M
 ### `aiken check` (K1)
 
 Positive:
-- [ ] init: thread token minted once, sent to the script with the genesis datum
-- [ ] `Advance` from epoch N to N + 1 with all rules satisfied
+- [x] init: thread token minted once, sent to the script with the genesis datum
+- [x] `Advance` from epoch N to N + 1 with all rules satisfied
 
 Negative (each must fail):
-- [ ] not signed by the issuer (R1); signed by another key; Settings reference input missing; a fake Settings UTxO without the NFT
-- [ ] spending a UTxO at the script address without the thread token (R2); two script inputs in one transaction
-- [ ] thread token sent elsewhere; two continuing outputs; extra tokens in the continuing output; lovelace decreased (R3)
-- [ ] datum hash instead of inline datum (R4)
-- [ ] `epoch + 2`; same epoch (R5)
-- [ ] wrong `prev_header_hash` (R6)
-- [ ] `posted_at` outside the validity range; `posted_at` not after the previous one (R7)
-- [ ] a second thread token minted; the thread token burned (R8); the one-shot policy without spending its `OutputReference`
+- [x] not signed by the issuer (R1); signed by another key; Settings reference input missing; a fake Settings UTxO without the NFT
+- [x] spending a UTxO at the script address without the thread token (R2); two script inputs in one transaction
+- [x] thread token sent elsewhere; two continuing outputs; extra tokens in the continuing output; lovelace decreased (R3)
+- [x] datum hash instead of inline datum (R4)
+- [x] `epoch + 2`; same epoch (R5)
+- [x] wrong `prev_header_hash` (R6)
+- [x] `posted_at` outside the validity range; `posted_at` not after the previous one (R7)
+- [x] a second thread token minted; the thread token burned (R8); the one-shot policy without spending its `OutputReference`
 
 ### Devnet end-to-end (K2)
 
 init → checkpoint 1 → checkpoint 2 → each R1–R8 violation rejected by the node → a membership proof built off-chain verifies against the `state_root` read from the chain.
 
+Done in `cardano/off-chain/src/ledger.integration.test.ts` (runs under `just -f cardano/Justfile test-integration`):
+- [x] Settings launch, init, reference script, checkpoints 1 and 2 by reference script; the on-chain header equals the one built
+- [x] `buildCheckpointTx` refuses a header that does not follow the on-chain one (epoch, `prev_header_hash`) before building; Mesh's local evaluation refuses a stranger's signature and a stale `posted_at`
+- [x] Built without evaluation and submitted, the node refuses with `PlutusFailure`: R1 stranger's signature, R1 Settings not referenced, R2 a token-less UTxO at the script spent, R3 token sent to a key address, R4 datum by hash, R5 epoch + 2, R6 wrong `prev_header_hash`, R7 `posted_at` equal to the previous, R8 a second thread token minted
+- [x] A proof verifies against the `state_root` read from the chain; a forged balance and an older root do not
+
+The other §5 cases are covered by `aiken check`. Of those, a fake Settings UTxO, two script inputs and a burned token were also refused by the node in the preflight (§8). Two continuing outputs, extra tokens and decreased lovelace are tested by `aiken check` only.
+
 ---
 
 ## 6. Off-chain interface (`cardano/off-chain/`)
 
+Settled at K2. The trees and header helpers are pure and also ship as CommonJS under the `nazarick-off-chain/ledger` subpath, for the backend. The chain builders need Mesh and are ESM only (`nazarick-off-chain`). Every builder returns an **unsigned** Mesh `BuiltTx`; the issuer wallet signs it, so no key ever passes through these functions.
+
 ```ts
-buildInitTx(params: { issuer: Signer; settingsRef: OutRef; seedUtxo: OutRef }): Promise<{ txCbor: string; threadPolicyId: string; scriptAddress: string }>;
-buildCheckpointTx(params: { issuer: Signer; settingsRef: OutRef; header: CheckpointHeader }): Promise<{ txCbor: string; txHash: string }>;
+type OutRef = { txHash: string; outputIndex: number };
+type CheckpointHeader = { epoch: number; prevHeaderHash: string; stateRoot: string; eventsRoot: string; attestationsRoot: string; postedAt: number };
+type LedgerDeployment = { seedUtxo: OutRef; settings: SettingsRef; genesisPostedAt: number; referenceScript?: OutRef };
+type LedgerInput = { provider: IFetcher & ISubmitter; network: NetworkInput; wallet: TxWallet /* the issuer */ };
+
+// chain (ledger-chain.ts)
+launchIssuerSettings(input: LedgerInput & { applyDelay?: number }): Promise<{ built: BuiltTx; deployment: SettingsDeployment }>;
+buildInitTx(input: LedgerInput & { settings: SettingsRef; postedAt: number }): Promise<{ built: BuiltTx; deployment: LedgerDeployment; script: LedgerScript; genesis: CheckpointHeader }>;
+readStateDatum(fetcher: IFetcher, deployment: LedgerDeployment, network: NetworkInput): Promise<{ utxo: UTxO; header: CheckpointHeader }>;
+class LedgerCheckpoints {
+  constructor(input: LedgerInput & { deployment: LedgerDeployment });
+  genesisHeader(): CheckpointHeader;
+  readState(): Promise<{ utxo: UTxO; header: CheckpointHeader }>;
+  buildReferenceScriptTx(address?: string): Promise<BuiltTx>;      // default: the issuer's address
+  buildCheckpointTx(header: CheckpointHeader): Promise<BuiltTx>;   // throws StateMismatchError if header does not follow the on-chain one
+}
+
+// header (ledger-header.ts)
+genesisHeader(postedAt: number): CheckpointHeader;
+encodeHeaderDatum(h: CheckpointHeader): Buffer;      // Plutus-canonical CBOR, as serialise_data
+headerHash(h: CheckpointHeader): string;             // blake2b_256 of that CBOR: the next prev_header_hash
+decodeHeaderDatum(cborHex: string): CheckpointHeader | null;
+
+// trees (ledger-trees.ts)
 buildStateTree(balances: Array<{ businessId: string; membershipId: string; balance: number }>): Promise<StateTree>;
-buildEventsTree(events: Array<{ eventId: string; type: string; membershipId: string; pointsDelta: number }>): Promise<EventsTree>;
+buildEventsTree(events: Array<{ eventId: string; type: "EARN" | "REDEEM" | "ADJUSTMENT"; membershipId: string; pointsDelta: number }>): Promise<EventsTree>;
 proveMembership(tree: StateTree, businessId: string, membershipId: string): Promise<MembershipProof>;
-verifyMembership(stateRoot: string, proof: MembershipProof): Promise<boolean>;
-readStateDatum(provider: BlockchainProvider): Promise<CheckpointHeader>;
+verifyMembership(stateRoot: string, proof: MembershipProof): boolean;
+type MembershipProof = { shopRoot: string; shop: { key: string; proof: object[] }; membership: { key: string; value: { balance: number }; proof: object[] } };
 ```
 
-`TODO (K2):` the exact `Signer`, `OutRef`, `StateTree` and `MembershipProof` types.
+Validity range: a checkpoint transaction is valid from `postedAt − 30 s` (rounded down to a slot) to `postedAt + 5 min`. The upper bound stays under the backend's confirmation timeout, so a transaction the backend gives up on can no longer land after it is rebuilt.
 
 **Decided 11 Dec (20:49): (a), contract widened.** `BalanceProof` in `docs/api/openapi.yaml` now carries both levels: `shopRoot`, `shop: { key, proof }` (shop root ∈ `stateRoot`) and `membership: { key, value: { balance }, proof }` (balance ∈ `shopRoot`), each `proof` in the JSON form of @aiken-lang/merkle-patricia-forestry. `MembershipProof` must serialise to exactly that shape. Per-shop subtrees stay, for audits and v2 recovery.
 
