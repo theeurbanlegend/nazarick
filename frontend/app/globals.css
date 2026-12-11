@@ -1,0 +1,167 @@
+@import "tailwindcss";
+
+/*
+ * JiraniPoints design tokens.
+ * Every colour, radius and shadow used by components comes from here.
+ */
+@theme {
+  /* Brand */
+  --color-forest-50: #eef5f2;
+  --color-forest-100: #d6e7e0;
+  --color-forest-200: #adcfc1;
+  --color-forest-300: #7db0a0;
+  --color-forest-400: #4f8d7b;
+  --color-forest-500: #2f6e5c;
+  --color-forest-600: #1f5547;
+  --color-forest-700: #17473b;
+  --color-forest-800: #123c32;
+  --color-forest-900: #0c2a23;
+  --color-forest-950: #071a15;
+
+  --color-teal-50: #e8f6f7;
+  --color-teal-100: #c6e9ec;
+  --color-teal-200: #92d3d9;
+  --color-teal-500: #0b97a6;
+  --color-teal-600: #087e8b;
+  --color-teal-700: #066672;
+
+  --color-lime-100: #ecf7e1;
+  --color-lime-200: #dcf0c7;
+  --color-lime-300: #c7e9a5;
+  --color-lime-400: #b0dc85;
+
+  /* Surfaces and text */
+  --color-canvas: #f8faf7;
+  --color-surface: #ffffff;
+  --color-subtle: #f1f5f0;
+  --color-line: #e3e8e2;
+  --color-line-strong: #cfd8cf;
+  --color-ink: #1b1f1d;
+  --color-ink-soft: #3c4440;
+  --color-muted: #66706b;
+  --color-faint: #8f9893;
+
+  /* Status */
+  --color-success-50: #edf7ef;
+  --color-success-600: #2f7d4a;
+  --color-success-700: #24633a;
+  --color-warning-50: #fdf5e7;
+  --color-warning-500: #d99a2b;
+  --color-warning-700: #95620c;
+  --color-danger-50: #fdeeec;
+  --color-danger-600: #c2410c;
+  --color-danger-700: #9a3412;
+  --color-info-50: var(--color-teal-50);
+  --color-info-700: var(--color-teal-700);
+
+  /* Type */
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --text-display: 3.75rem;
+  --text-display--line-height: 1.04;
+  --text-display--letter-spacing: -0.035em;
+
+  /* Shape */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+
+  --shadow-card: 0 1px 2px rgb(18 60 50 / 0.04), 0 1px 3px rgb(18 60 50 / 0.05);
+  --shadow-raised: 0 2px 4px rgb(18 60 50 / 0.04), 0 8px 24px -6px rgb(18 60 50 / 0.1);
+  --shadow-pop: 0 4px 8px rgb(18 60 50 / 0.05), 0 24px 48px -12px rgb(18 60 50 / 0.18);
+
+  /* Motion */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-fade-up: fade-up 0.5s var(--ease-out-soft) both;
+  --animate-fade-in: fade-in 0.3s ease-out both;
+  --animate-slide-in-right: slide-in-right 0.3s var(--ease-out-soft) both;
+
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes slide-in-right {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5rem;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01", "cv11";
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background: var(--color-lime-300);
+    color: var(--color-forest-900);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-teal-600);
+    outline-offset: 2px;
+  }
+
+  /* Native disclosure marker off: FAQ draws its own chevron. */
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary {
+    list-style: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
