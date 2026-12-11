@@ -1,5 +1,7 @@
 # Loyalty points: CIP-113 module specification
 
+> **Superseded on 11 Dec 2026 (20:13)** by [`ledger-checkpoints.md`](ledger-checkpoints.md): per-customer positions cost too much per stamp and per member (measurements in `tmp/sm-findings.md` §12–13). Kept for the record and for the v2 claim, which mints CIP-113 tokens to a customer's own wallet. The module code is archived on `archive/cip113-positions`.
+
 Status: **C0 complete; C1 validators written** (11 Dec 2026).
 - Transaction shapes, the membership token, batching, contention and the Settings-held issuer key are verified on a Yaci devnet against IOG's CIP-113 core.
 - The validator rules (§6) are checked by `aiken check` (§7).
