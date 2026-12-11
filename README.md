@@ -64,6 +64,22 @@ just -f cardano/Justfile build-off-chain
 just -f cardano/Justfile test-off-chain
 ```
 
+## contracts-library (beta)
+
+The scaffold is wired to IOG's [contracts-library](https://github.com/input-output-hk/contracts-library), the way `cardano-init --contracts-library` sets a project up, so `cardano-init doctor` (run from `cardano/`) treats it as a contracts-library project. The versions are pinned and bumped together: `input-output-hk/contracts-library-aiken` v0.1.0 in `cardano/on-chain/aiken.toml`, and `@contracts-library/meshjs` 0.2.0 in `cardano/off-chain/package.json`. Note that the package requires Node 22 or later.
+
+The gift card example is gated by a **Settings** instance from the library: while its `pause_protocol` flag is `true`, no gift card can be redeemed. The Settings validator ships precompiled in `@contracts-library/meshjs`, so it isn't in `cardano/blueprint/plutus.json`. Drive it from the off-chain component, launching Settings before creating any gift card:
+
+```bash
+just -f cardano/off-chain/Justfile settings-init          # launch Settings (unpaused); saves settings.json
+just -f cardano/off-chain/Justfile create <name> <lovelace>
+just -f cardano/off-chain/Justfile pause                  # redeeming now fails
+just -f cardano/off-chain/Justfile unpause
+just -f cardano/off-chain/Justfile redeem <create-tx-hash>
+```
+
+`cardano/on-chain/lib/protocol_settings.ak` (reading Settings as a reference input) and `cardano/off-chain/src/settings.ts` (deploying and updating it) are the pattern for any validator that reads platform parameters from Settings. The library is pre-release and not audited: its behavior and script hashes may change between v0.x versions.
+
 ## Devnet: Yaci DevKit
 
 The `cardano/devnet/` directory runs a local throwaway chain via Yaci DevKit. `just -f cardano/Justfile test-integration` spins it up, runs an integration smoke test, and tears it down; `just -f cardano/devnet/Justfile dev` starts a persistent devnet that off-chain components connect to automatically (via `cardano/.env`).
