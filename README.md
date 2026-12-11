@@ -111,6 +111,13 @@ Recorded in [`cardano/off-chain/deployments/ledger.preprod.json`](cardano/off-ch
 | Genesis (init) transaction | `1fa02a965d6efab43a87ac144e4ef54ba36eeb53bd5b46eeeb1ca0d3e15124b3` |
 | Reference script | `e4601f496483db7c68e3b81a4561d27fa72ed49f63ce3828979959041bc1b8bb#0`, at the issuer's address |
 
+### Limitations
+
+- **Full tree rebuild per checkpoint.** The backend rebuilds the whole balance tree from the database for every checkpoint, and keeps only the latest confirmed checkpoint's trees in memory to serve proofs. The build time grows with the number of memberships. Keeping a snapshot per checkpoint is the planned fix ([spec §4.3](cardano/spec/ledger-checkpoints.md)).
+- **Express requests are held in memory.** When a redemption asks for an express checkpoint while another is in flight, the request waits in the backend process. A restart drops it: those points then confirm at the next scheduled checkpoint (at most `CHECKPOINT_WINDOW_MINUTES` later), or at once if the customer tries to redeem again.
+- **One backend instance per ledger.** The checkpoint queue is in-process, so two instances writing to the same ledger would race for the state UTxO; the losing one holds with `LEDGER_DIVERGED`.
+- **No proof after adopting a ledger.** A new or restored database can take over an existing ledger ([spec §4.4](cardano/spec/ledger-checkpoints.md)), but balances from before come back only from a database backup, and no proof is served until the instance posts its own first checkpoint.
+
 ### Libraries: what was used, what is new
 
 - **[contracts-library](https://github.com/input-output-hk/contracts-library)** (IOG, beta). *Used:* the **Settings** validator, precompiled in `@contracts-library/meshjs`. It holds the issuer key hash that the checkpoint validator trusts, and the validator reads it as a reference input with `contracts_library/settings/utils`, found by its NFT. Rotating the issuer is a Settings propose and apply, so the checkpoint validator never needs redeploying.
