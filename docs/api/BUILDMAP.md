@@ -255,9 +255,8 @@ Two-person team: who picks up which track is agreed over messaging as you go.
 | Track | Branch |
 |---|---|
 | Contract (`docs/api/openapi.yaml`) | `main`, via `contract/*` PRs |
-| Backend API, database, idempotency, fake chain adapters | `feat/backend` |
+| Backend API, database, idempotency, chain adapters **and the CIP-113 module** (`on-chain/`, `off-chain/`, `spec/loyalty-points.md`; milestones C0–C3 in AGENT_BUILDMAP §3) | `feat/backend` |
 | Frontend app, API abstraction, QR scan/render | `feat/frontend` |
-| CIP-113 module (Aiken) and real chain adapters | `feat/chain` (merges into backend at CP3) |
 | Demo data, README, pitch | `main` |
 
 **Open decisions that affect this map** (from the PRD):
