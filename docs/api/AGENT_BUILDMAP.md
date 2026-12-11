@@ -30,7 +30,7 @@ The timeline is fixed: feature freeze **Sun 13 Dec 18:00 EAT (15:00 UTC)**. Fini
 `AGENTS.md` (section "Cardano knowledge: use cardano-dev-skills") already says to use the skills, gives the install commands, and lists the relevant skills. Follow it. This section only adds **when to stop and ask the human**, because you can't install a plugin yourself.
 
 **When:**
-- **BACKEND agent:** before your first Cardano-specific work (chain adapters, CIP-113 transactions, anything in `common/clients/chain/`), at the latest at the start of CP2.
+- **BACKEND agent:** before your first Cardano-specific work (chain adapters, the checkpoint validator, anything in `common/clients/chain/`), at the latest at the start of CP2.
 - **FRONTEND agent:** only if your task includes wallet integration (CIP-30).
 
 **What:** check whether the skills are available (e.g. `write-validator`, `design-token`, `build-transaction`, `query-chain`, `connect-wallet` in your skill list, or `.agents/skills` linked). If not, stop and post this to the human, word for word:
@@ -40,7 +40,7 @@ The timeline is fixed: feature freeze **Sun 13 Dec 18:00 EAT (15:00 UTC)**. Fini
 
 Then talk them through the install steps from `AGENTS.md` (Claude Code), or from the skills repo's README for other hosts. For Codex, the `.agents/` link is already git-ignored; never commit it.
 
-**Also relevant here:** `design-token` for CIP-113.
+**Also relevant here:** `write-validator`, `review-contract` and `setup-devnet` for the checkpoint validator.
 
 **`/cardano-context`:** `AGENTS.md` suggests running it once. It writes to `CLAUDE.md` and `AGENTS.md`, which both branches share. So **don't run it on your feature branch**; ask the human to run it once on `main`, if at all. `AGENTS.md` already carries the directive.
 
@@ -59,7 +59,7 @@ Then talk them through the install steps from `AGENTS.md` (Claude Code), or from
 6. **Commit small and often** on your branch, with clear messages. Don't rewrite shared history. Don't merge into `main` yourself.
 7. **Tests must pass before you claim a checkpoint** (see §5).
 8. **No unnecessary comments.** Code should explain itself through clear names and small functions.
-   - Comment only non-obvious, custom logic: a business rule (e.g. why redemption ignores pending points), CIP-113 or chain specifics, a workaround and its reason. Say **why**, not what.
+   - Comment only non-obvious, custom logic: a business rule (e.g. why redemption ignores pending points), chain specifics, a workaround and its reason. Say **why**, not what.
    - No comments that restate the code, no commented-out code, no banner or section comments, no change logs or "added by" notes. Short JSDoc is fine on interfaces other code implements (e.g. `BlockchainProvider`).
 9. **Build it as a normal product MVP** for real merchants and customers.
    - The planning docs mention a hackathon, judging, a pitch and demos. That's context for the humans only.
@@ -129,19 +129,25 @@ Controller method names match the contract's `operationId`s (e.g. `CampaignsCont
 - [ ] `earnPoints` (decision **b**):
   - points computed **only** on the server from `earningRule` (PER_VISIT: `value`; PER_AMOUNT: `floor(purchaseAmountKes / value)`);
   - record the event in one DB transaction; the points count as **pending**, not spendable;
-  - **queue it for the next batch**; respond 201 with `chainTx.status` `NOT_SUBMITTED` and `txHash` null.
+  - it waits for the next checkpoint; respond 201 with `chainTx.status` `NOT_SUBMITTED` and `txHash` null.
 - [ ] `redeemReward`:
-  - `spendable >= rewardThreshold`: deduct exactly `rewardThreshold`, immediately and inside one DB transaction; create a `Redemption` record; **send its transaction immediately** (not batched), with retries; never reversed;
-  - `spendable < rewardThreshold <= total`: deduct nothing, **flush the batch holding this membership's queued earns now**, respond 409 `POINTS_CONFIRMING` with `details` `{ spendable, pending, required, retryAfterSeconds }`;
+  - `spendable >= rewardThreshold`: deduct exactly `rewardThreshold`, immediately and inside one DB transaction; create a `Redemption` record; respond 201 (`NOT_SUBMITTED`). The redemption is recorded in the next checkpoint and never reversed;
+  - `spendable < rewardThreshold <= total`: deduct nothing; respond 409 `POINTS_CONFIRMING` with `details` `{ spendable, pending, required, retryAfterSeconds }`. If the business has express checkpoints left this month (`EXPRESS_CHECKPOINTS_PER_MONTH`), commit one now and set `retryAfterSeconds` ≈ 60; otherwise set it to the time until the next scheduled checkpoint;
   - otherwise 409 `INSUFFICIENT_POINTS` with `details` `{ spendable, pending, required }`.
-- [ ] **Batcher** (BUILDMAP §7): sends queued earns as one `buildAnchorTx(events)` when the batch reaches `BATCH_MAX_ACTIONS`, when `BATCH_WINDOW_MINUTES` has passed since the oldest queued earn, or on a redeem flush. Earns for the same membership merge into one on-chain action; every event in the batch gets the same `txHash`. All sends go through the single first-in, first-out submission queue. Add `BATCH_WINDOW_MINUTES` and `BATCH_MAX_ACTIONS` to `.env.example`, with defaults in `constants.ts` (window 180, max actions from the chain measurements, 10 until measured). Tests: full batch, window expiry, redeem flush, merge, a send failure retried.
+- [ ] **Checkpoint builder** (BUILDMAP §7):
+  - runs every `CHECKPOINT_WINDOW_MINUTES` when any event is waiting (empty windows skipped), or on an express request;
+  - assigns waiting events to a new `Checkpoint` entity (epoch = last + 1, `prevHeaderHash`, `stateRoot`, `eventsRoot`, `express`), and calls `ChainAnchor.buildCheckpointTx(header)`;
+  - **state tree:** per-shop subtrees under one root, built with `@aiken-lang/merkle-patricia-forestry`; leaf key from the membership ID (never personal data), value = balance including this checkpoint's events. **Events tree:** the event IDs and deltas in this checkpoint. Build the trees with the real library from CP2; only the chain is faked;
+  - **one checkpoint in flight at a time** (each spends the previous state UTxO); every submission goes through the single first-in, first-out queue;
+  - add `CHECKPOINT_WINDOW_MINUTES` and `EXPRESS_CHECKPOINTS_PER_MONTH` to `.env.example`; defaults in `constants.ts` (60 and 10);
+  - tests: window with events, empty window skipped, express trigger, express allowance exhausted, one-in-flight, a rejected checkpoint rebuilt with the same epoch, deterministic roots for the same events.
+- [ ] `getBalanceProof`: the membership's leaf and proof from the latest **confirmed** checkpoint, `verified` = the proof checked against that checkpoint's root (from the chain via the adapter; the fake adapter returns the stored root). 404 if the membership isn't in any confirmed checkpoint yet.
 - [ ] Idempotency for join, earn and redeem: store `(key, request hash, response)`. Same key + same body → original response with 200. Same key + different body → 409 `IDEMPOTENCY_CONFLICT`. Missing key → 400 `VALIDATION_FAILED`.
-- [ ] `ChainAnchor` and **`BlockchainProvider`** interfaces (BUILDMAP §7) in `common/clients/chain/`, with **fake adapters**: a random 64-hex hash, the tx is "found" after ~10 s, and `FAKE_CHAIN_FAIL_RATE` makes some fail. Choose adapters by config (`CHAIN_ANCHOR`, `BLOCKCHAIN_PROVIDER`). No code outside the adapters names a vendor.
+- [ ] `ChainAnchor` (`buildCheckpointTx`) and **`BlockchainProvider`** interfaces (BUILDMAP §7) in `common/clients/chain/`, with **fake adapters**: a random 64-hex hash, the tx is "found" after ~10 s, and `FAKE_CHAIN_FAIL_RATE` makes some fail. Choose adapters by config (`CHAIN_ANCHOR`, `BLOCKCHAIN_PROVIDER`). No code outside the adapters names a vendor.
 - [ ] **Confirmation job** (`@nestjs/schedule`; interval, `CONFIRMATION_DEPTH`, retry and time limits in `constants.ts`):
-  - retries events whose send failed (queued earns are the batcher's job, not this job's);
-  - checks each `PENDING` one through `BlockchainProvider.getTxStatus`;
-  - marks it `CONFIRMED` at the required depth (earned points move pending → spendable);
-  - marks it `FAILED` at the limit (earned points never credited).
+  - checks the `PENDING` checkpoint through `BlockchainProvider.getTxStatus`;
+  - at the required depth, marks the checkpoint and all its events `CONFIRMED` (earned points move pending → spendable);
+  - if the checkpoint is rejected or times out, rebuilds it with the same epoch and resubmits; events never confirm without a confirmed checkpoint.
   - No Redis or queue for the MVP.
 - [ ] `getEvent`, `listEvents`, `getMerchantOverview`, `listMerchantCustomers`.
 - [ ] `seedDemoData` (404 when `NODE_ENV=production`). **Local development and walkthroughs rely on it**, so make it rich and idempotent:
@@ -152,13 +158,10 @@ Controller method names match the contract's `operationId`s (e.g. `CampaignsCont
   - Seed values (names, contacts, password) come from a seed fixture file or env, not inline literals.
 
 **CP3: Sat 12 Dec 22:00 EAT**
-- [ ] Real adapters, once chain milestone C2 (below) is done:
-  - `CardanoChainAnchor` (`CHAIN_ANCHOR=cardano`) builds and signs **CIP-113** transactions for the merchant's points token, **minting on earn and burning on redeem**, through the repo's `cardano/off-chain/` package and ContractsLibrary's MeshJS `cip113/` helpers. The `loyalty_points` module itself lives in `cardano/on-chain/`, and its transaction builders in `cardano/off-chain/` (see Chain work).
-    - **Custody: keyless placeholder owners** (PRD, Cardano integration). Each customer's tokens are owned by `blake2b_224(PLATFORM_OWNER_SALT ‖ customerId)`, computed by the backend, with no keys or seed phrases generated or stored for customers.
-    - `PLATFORM_OWNER_SALT` comes from env (add it to `.env.example` empty) and its name from `constants.ts`.
-    - **Never** add customer wallets, seed generation or seed storage; that's not the design;
-  - `DemeterBlockchainProvider` (`BLOCKCHAIN_PROVIDER=demeter`) submits and queries via Demeter's Blockfrost-compatible API on preprod.
-  - Secrets from env only. Anchor **no personal data** (event ID, type, points delta and campaign reference only); batch events where possible.
+- [ ] Real adapters, once chain milestone K2 (below) is done:
+  - `CardanoChainAnchor` (`CHAIN_ANCHOR=cardano`) builds and signs the **checkpoint transaction** (spend the state UTxO, new header datum, thread token returned, Settings as a reference input) through the repo's `cardano/off-chain/` package (see Chain work);
+  - `DemeterBlockchainProvider` (`BLOCKCHAIN_PROVIDER=demeter`) submits and queries via Demeter's Blockfrost-compatible API on preprod, and reads the current state datum for `getBalanceProof`.
+  - Secrets from env only. **No personal data** on-chain: roots only.
 - [ ] Admin endpoints (P2) if time: `listMerchants`, `updateMerchantStatus`, `listChainFailures`.
 
 ### Implementation notes
@@ -171,41 +174,47 @@ Controller method names match the contract's `operationId`s (e.g. `CampaignsCont
 - **Constants:** error codes, the `Idempotency-Key` and `X-Customer-Token` header names, roles, pagination limits, confirmation depth, job interval, retry limits, fake-adapter timings and code formats all come from `common/constants.ts`. Business tunables come from `config/`.
 - **CORS:** allow `http://localhost:5173`.
 
-### Chain work: the CIP-113 `loyalty_points` module (also yours)
+### Chain work: the ledger checkpoint validator (also yours)
 
-The smart-contract side of the same backend. The spec skeleton is `cardano/spec/loyalty-points.md`; **complete its TODOs before writing validators** (`AGENTS.md`: specs come first and change with the code). Ask for Cardano Dev Skills first (§0.1); use `design-token`, `write-validator`, `review-contract`, `build-transaction` and `setup-devnet`.
+**Change of design (11 Dec, 20:13):** per-customer CIP-113 positions are replaced by an off-chain ledger checkpointed to Cardano (PRD, "Chain cost and the checkpoint model" and "Cardano integration"). Before anything else:
+- **Preserve, then remove:** push the CIP-113 `loyalty_points` work as it stands to a branch `archive/cip113-positions`, then remove that module from `feat/backend` (on-chain, off-chain, tests). **Ask the human before deleting anything.** Keep the Settings work: it carries over.
+- **Spec first:** `cardano/spec/ledger-checkpoints.md` (skeleton written; complete its TODOs). `cardano/spec/loyalty-points.md` is superseded.
+- **Measure first:** `tmp/sm-preflight-checklist.md` §8 (round 3), on the devnet.
 
-**Sources to follow** (ContractsLibrary, `input-output-hk/contracts-library`):
-- `docs/event-triggered-assets/spec.md` and `usage.md`: the CIP-113 module structure you fork (minting, transfer and third-party logic; registry node; PLB custody);
-- `offchain/meshjs/lib/src/cip113/`: the CIP-113 helpers you use;
-- `offchain/meshjs/e2e/src/cip113/deploy.ts`: the reference for deploying the CIP-113 core.
+Ask for Cardano Dev Skills first (§0.1); use `write-validator`, `review-contract`, `build-transaction` and `setup-devnet`.
 
-Credit the library in the README: what was used, what was forked, what is new.
+**Sources:**
+- ContractsLibrary (`input-output-hk/contracts-library`): **Settings** (the issuer key the validator trusts, read as a reference input), following the `cardano-init --contracts-library` template you already proved in round 1.
+- `aiken-lang/merkle-patricia-forestry`: the Aiken library (on-chain proof checks) and `@aiken-lang/merkle-patricia-forestry` on npm (off-chain trees and proofs).
 
-**Milestones** (interleaved with the API checkpoints):
+Credit the libraries in the README: what was used, what is new.
+
+**Milestones** (re-planned 11 Dec, 20:30):
 
 | # | When (EAT) | Done when |
 |---|---|---|
-| **C0** | Fri 11 Dec, alongside CP1 | `cardano/spec/loyalty-points.md` complete: token and asset-name scheme, position shape, registry stance, every transaction (T0–T5) in table form, invariants, the off-chain function signatures (§7). Gift-card example removed (on-chain, off-chain, spec, tests) |
-| **C1** | Fri 11 Dec 23:00 | Aiken minting, transfer and third-party logic for `loyalty_points`. `aiken check` passes, with **a passing test per allowed shape and a failing test per forbidden movement** (spec §6). `just build` writes the blueprint |
-| **C2** | Sat 12 Dec 17:00 | CIP-113 core plus module deployed on the **devnet**. `cardano/off-chain/` exports `ownerCredential`, `campaignTag`, `buildEarnTx` and `buildRedeemTx` (spec §7), with tests. **The devnet end-to-end test passes:** register → earn (new and existing position) → redeem → owner transfer rejected |
-| **C3** | Sat 12 Dec 22:00 (= CP3) | Deployed on **preprod**. Script hashes, `cip_policy` and registry details in the README. `CardanoChainAnchor` + `DemeterBlockchainProvider` wired into the backend. Smoke test passes with `CHAIN_ANCHOR=cardano` |
+| **K0** | Fri 11 Dec 23:00 | Checklist §8 done and reported (checkpoint fee, proof-check cost). Spec complete. CIP-113 module archived and removed (with the human's OK) |
+| **K1** | Sat 12 Dec 10:00 | Aiken: one-shot **thread-token** policy and the **checkpoint validator** (spec §3). `aiken check` passes with a passing test per allowed transition and a failing test per rule (spec §5). `just build` writes the blueprint |
+| **K2** | Sat 12 Dec 17:00 | `cardano/off-chain/` exports `buildInitTx`, `buildCheckpointTx`, `buildStateTree`, `proveMembership` and `verifyMembership` (spec §6), with tests. **The devnet end-to-end test passes:** init → checkpoint 1 → checkpoint 2 → each forbidden transition rejected → a membership proof verified against the on-chain root |
+| **K3** | Sat 12 Dec 22:00 (= CP3) | On **preprod**: thread-token policy ID, validator address and Settings UTxO in the README; `CardanoChainAnchor` + `DemeterBlockchainProvider` wired; smoke test passes with `CHAIN_ANCHOR=cardano` |
+| **Stretch** | Sun 13 Dec 15:00 | An on-chain proof check: a transaction that verifies a membership proof against the state datum (the first step of the v2 claim). Only if K3 is done |
 
 **Rules:**
 - **Signing material:** the platform's signing material comes from env only (`cardano/off-chain/.env.local` / `backend/.env`, never committed). Its variable names go in `.env.example` with empty values.
-- **Owner credential:** `ownerCredential(PLATFORM_OWNER_SALT, customerId)` is the only way to derive a customer's owner. **Never** generate, store or log customer keys or seed phrases.
+- **No customer keys:** never generate, store or log customer keys or seed phrases.
 - **Backend imports:** the backend uses the off-chain package's exported functions (e.g. a `file:../cardano/off-chain` dependency). It never reaches into `cardano/on-chain/` source or hand-copies script bytes; scripts come from the blueprint, per `AGENTS.md`.
 - **Required by the repo checklist:** `just build` and `just test` at the root pass, **including the devnet end-to-end test**; there are tests for your own validators; and the validators are on preprod with addresses and policy IDs in the README.
-- **Fallback:** if C1 isn't done by **Sat 12 Dec 10:00**, stop and ask the human about switching to the fallback (a merchant-scoped native token with your own minting validator; PRD, Cardano integration). The API and adapters stay the same.
+- **Fallback:** if K1 isn't done by **Sat 12 Dec 13:00**, stop and ask the human about baking the issuer key hash into the validator as a parameter instead of reading Settings. The API and adapters stay the same.
 
 ### Done for the backend (each checkpoint)
 
 ```bash
 just -f backend/Justfile test            # unit and contract tests pass, including response validation
-just build && just test                  # root: aiken check, off-chain tests, devnet end-to-end (from C1/C2 on)
+just build && just test                  # root: aiken check, off-chain tests, devnet end-to-end (from K1/K2 on)
 PW=testpass123 bash docs/api/smoke.sh    # against your running backend: every step succeeds; the script
-                                         # earns print NOT_SUBMITTED, the first redeem POINTS_CONFIRMING,
-                                         # then it waits, redeems, and the last redeem prints INSUFFICIENT_POINTS
+                                         # earns print NOT_SUBMITTED, the first redeem POINTS_CONFIRMING (express),
+                                         # then it waits, redeems, the last redeem prints INSUFFICIENT_POINTS,
+                                         # and the balance proof prints verified: true
 ```
 
 ---
@@ -255,14 +264,16 @@ Run the mock while developing: `npx @stoplight/prism-cli mock docs/api/openapi.y
   2. choose the membership;
   3. **Earn** (amount input only when the rule is PER_AMOUNT) / **Redeem** (enabled when `balance.total >= rewardThreshold`).
 - [ ] **One new `Idempotency-Key` (UUID) per button press, reused on automatic retry.** Disable the button while the request is in flight.
-- [ ] **Chain status UX (decision b + batching):**
-  - after earn, show "+N points · queued for Cardano" and **don't poll** (a queued earn can wait for the batch window); the membership's `pending` shows them;
+- [ ] **Chain status UX (decision b + checkpoints):**
+  - after earn, show "+N points · queued for Cardano" and **don't poll** (an event waits up to a checkpoint window, an hour in production); the membership's `pending` shows them;
   - on `/activity` and `/me`, each event shows its `ChainStatusBadge`; refresh on screen open;
   - on `FAILED`, show "Couldn't record on Cardano. These points weren't added." with a retry hint.
 - [ ] **Redeem flow:**
   - Redeem is disabled only when `total < rewardThreshold`;
-  - 201: show the reward as redeemed, then poll `getEvent` every 5 s until `CONFIRMED` or `FAILED` (stop after 3 minutes);
-  - 409 `POINTS_CONFIRMING`: not an error. Show "Recording on Cardano… about a minute" (`details.retryAfterSeconds`), poll the membership (`lookupCustomer`) every 5 s until `balance.spendable >= rewardThreshold`, then call redeem again **with a new `Idempotency-Key`**. Give up after 3 minutes with "Still recording, try again shortly";
+  - 201: show the reward as redeemed (hand it over now) with "recorded on Cardano at the next checkpoint"; **don't poll**;
+  - 409 `POINTS_CONFIRMING`:
+    - `details.retryAfterSeconds` ≤ 180: not an error. Show "Recording on Cardano… about a minute", poll the membership (`lookupCustomer`) every 5 s until `balance.spendable >= rewardThreshold`, then call redeem again **with a new `Idempotency-Key`**. Give up after 3 minutes with "Still recording, try again shortly";
+    - longer: show "These points confirm at the next checkpoint, in about N minutes" and don't auto-retry;
   - 409 `INSUFFICIENT_POINTS`: show `details.spendable` / `details.required`.
 - [ ] `ChainStatusBadge` component: NOT_SUBMITTED ("Queued") / PENDING ("Confirming") / CONFIRMED ("Confirmed") / FAILED ("Failed"), plus an explorer link when `explorerUrl` is set. **Never show NOT_SUBMITTED, PENDING or FAILED as confirmed.**
 - [ ] `/dashboard` (`getMerchantOverview`) and `/activity` (`listEvents`, cursor pagination).
@@ -270,6 +281,7 @@ Run the mock while developing: `npx @stoplight/prism-cli mock docs/api/openapi.y
 **CP3: Sat 12 Dec 22:00 EAT**
 - [ ] Switch `VITE_API_BASE_URL` to the real backend; fix any mismatches. Report contract problems; don't work around them.
 - [ ] Polish: loading, empty, success, pending and error states for every screen (PRD non-functional requirements).
+- [ ] `/me/verify/:membershipId` (**Verify on Cardano**, `getBalanceProof`): checkpoint epoch, confirmed time and explorer link; a clear `verified` badge; the balance as recorded in that checkpoint; "Download receipt" saves the response as JSON. If 404, show "Your points will appear in the next checkpoint". Link to it from `/me`.
 - [ ] `/admin` (P2) if time.
 
 ### Rules
@@ -295,7 +307,8 @@ just -f frontend/Justfile test     # component and logic tests pass
 Then click through the full end-to-end flow manually against the mock (CP1, CP2) or the real backend (CP3+):
 1. register → create campaign → open the QR link in another browser profile;
 2. join → `/me`;
-3. back as the merchant: `/counter` → earn twice (points show as queued) → redeem (shows "Recording on Cardano…", then completes on its own) → redeem again blocked → dashboard updates.
+3. back as the merchant: `/counter` → earn twice (points show as queued) → redeem (shows "Recording on Cardano…", then completes on its own) → redeem again blocked → dashboard updates;
+4. as the customer: `/me` → Verify on Cardano → verified, receipt downloads.
 
 ---
 
@@ -327,7 +340,7 @@ If you're behind, finish the **P0** items for the current checkpoint before star
 - the contract is missing something you need, or seems wrong;
 - a task requires editing outside your directory (root `Justfile`, `cardano/on-chain/`, `cardano/off-chain/`, `cardano/devnet/`, `docs/`);
 - you'd need a secret, API key or seed phrase that isn't in your environment;
-- something the PRD lists as open comes up. Already decided: ledger **b**; chain model **CIP-113**; custody **keyless placeholder owners**; customer identifier **email or phone**; **multiple campaigns** per business with no tier limits;
+- something the PRD lists as open comes up. Already decided: ledger **b**; chain model **off-chain ledger checkpointed to Cardano** (hourly; express checkpoints capped); custody **platform-operated ledger with public checkpoints and proof receipts** (self-custody is v2); customer identifier **email or phone**; **multiple campaigns** per business with no tier limits;
 - you're about to write Cardano-specific code and Cardano Dev Skills aren't available (§0.1);
 - a test fails and the fix would change behaviour the contract or PRD defines.
 
@@ -344,5 +357,6 @@ Done once on `main` by a person, not by an agent:
   - `api-mock` → `npx @stoplight/prism-cli mock docs/api/openapi.yaml -p 4010`
 - [ ] Create `feat/backend` and `feat/frontend` from that commit.
 - [ ] Give each agent its role, branch, and this file's path in its task prompt.
+
 
 
