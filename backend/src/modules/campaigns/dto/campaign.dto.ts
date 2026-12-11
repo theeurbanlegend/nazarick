@@ -91,6 +91,6 @@ export class CampaignPatchDto {
 
 export class ListCampaignsQueryDto {
   @IsOptional()
-  @IsEnum(CampaignStatus)
-  status?: CampaignStatus;
+  @IsString()
+  status?: string;
 }

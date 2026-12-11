@@ -2,8 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { ChainStatus, EventType } from '../../common/types/enums';
 import { EventView } from '../../common/presenters/presenters';
-import { decodeCursor, encodeCursor } from '../../common/util/cursor';
-import { validationFailed } from '../../common/errors/app.exception';
+import { decodeCursor, encodeCursor, isUuid } from '../../common/util/cursor';
 import { LoyaltyEvent } from '../../database/entities';
 import { LoyaltyEventRepository } from '../../database/repositories';
 import { Balance, EMPTY_BALANCE } from './balance';
@@ -86,6 +85,18 @@ export class LedgerService {
     limit: number,
     cursor?: string,
   ): Promise<{ items: EventView[]; nextCursor: string | null }> {
+    const empty = { items: [], nextCursor: null };
+    const ids = [
+      filter.eventId,
+      filter.businessId,
+      filter.customerId,
+      filter.campaignId,
+      filter.membershipId,
+    ];
+    if (ids.some((id) => id !== undefined && !isUuid(id))) return empty;
+    const decoded = decodeCursor(cursor);
+    if (decoded && 'invalid' in decoded) return empty;
+
     const qb = this.events
       .createQueryBuilder('e')
       .innerJoinAndSelect('e.chainTransaction', 'ct')
@@ -99,17 +110,10 @@ export class LedgerService {
       qb.andWhere('e.membershipId = :membershipId', filter);
     }
     if (filter.chainStatus) qb.andWhere('ct.status = :chainStatus', filter);
-
-    const cursorId = decodeCursor(cursor);
-    if (cursorId) {
-      const anchor = await this.events.findOne({
-        where: { id: cursorId },
-        select: { id: true, createdAt: true },
-      });
-      if (!anchor) throw validationFailed('cursor', 'cursor is not valid');
+    if (decoded) {
       qb.andWhere(
         '(e.createdAt, e.id) < (SELECT a.created_at, a.id FROM loyalty_events a WHERE a.id = :cursorId)',
-        { cursorId },
+        { cursorId: decoded.id },
       );
     }
 

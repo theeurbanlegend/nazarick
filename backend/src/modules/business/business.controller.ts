@@ -1,8 +1,5 @@
 import { Body, Controller, Get, Put } from '@nestjs/common';
-import {
-  AllowSuspended,
-  CurrentMerchant,
-} from '../../common/decorators/auth.decorators';
+import { CurrentMerchant } from '../../common/decorators/auth.decorators';
 import { Business } from '../../common/presenters/api-types';
 import { BusinessScopedPrincipal } from '../../common/types/auth';
 import { BusinessService } from './business.service';
@@ -12,7 +9,6 @@ import { BusinessProfileDto } from './dto/business-profile.dto';
 export class BusinessController {
   constructor(private readonly business: BusinessService) {}
 
-  @AllowSuspended()
   @Get('profile')
   getBusinessProfile(
     @CurrentMerchant() merchant: BusinessScopedPrincipal,

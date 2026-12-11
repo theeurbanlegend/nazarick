@@ -32,10 +32,8 @@ export class CampaignsService {
     private readonly config: AppConfig,
   ) {}
 
-  async list(
-    businessId: string,
-    status?: CampaignStatus,
-  ): Promise<CampaignView[]> {
+  async list(businessId: string, status?: string): Promise<CampaignView[]> {
+    if (status !== undefined && !this.isStatus(status)) return [];
     const campaigns = await this.campaigns.find({
       where: { businessId, ...(status ? { status } : {}) },
       order: { createdAt: 'DESC', id: 'DESC' },
@@ -126,6 +124,10 @@ export class CampaignsService {
     });
     if (!campaign) throw notFound('Campaign');
     return campaign;
+  }
+
+  private isStatus(value: string): value is CampaignStatus {
+    return (Object.values(CampaignStatus) as string[]).includes(value);
   }
 
   private present(campaign: Campaign, memberCount: number): CampaignView {

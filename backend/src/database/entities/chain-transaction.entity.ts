@@ -49,6 +49,12 @@ export class ChainTransaction {
   @Column({ type: 'varchar', length: 64, nullable: true })
   errorCode!: string | null;
 
+  @Column({ type: 'text', nullable: true })
+  txCbor!: string | null;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  builtTxHash!: string | null;
+
   @Column({ type: 'int', default: 0 })
   submitAttempts!: number;
 

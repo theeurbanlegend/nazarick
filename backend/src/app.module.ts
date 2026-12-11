@@ -7,12 +7,17 @@ import { NODE_ENV_TEST, REDACTED_LOG_PATHS } from './common/constants';
 import { AuthGuard } from './common/guards/auth.guard';
 import { AppConfigModule } from './config/config.module';
 import { DatabaseModule } from './database/database.module';
+import { AdminModule } from './modules/admin/admin.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { BusinessModule } from './modules/business/business.module';
 import { CampaignsModule } from './modules/campaigns/campaigns.module';
+import { ChainModule } from './modules/chain/chain.module';
 import { CustomerModule } from './modules/customer/customer.module';
+import { DevModule } from './modules/dev/dev.module';
 import { HealthModule } from './modules/health/health.module';
 import { LedgerModule } from './modules/ledger/ledger.module';
+import { LoyaltyModule } from './modules/loyalty/loyalty.module';
+import { MerchantModule } from './modules/merchant/merchant.module';
 import { PublicModule } from './modules/public/public.module';
 
 const isTest = process.env.NODE_ENV === NODE_ENV_TEST;
@@ -41,12 +46,17 @@ const isTest = process.env.NODE_ENV === NODE_ENV_TEST;
     DatabaseModule,
     ChainClientsModule,
     LedgerModule,
+    ChainModule,
     AuthModule,
     HealthModule,
     BusinessModule,
     CampaignsModule,
     PublicModule,
     CustomerModule,
+    LoyaltyModule,
+    MerchantModule,
+    AdminModule,
+    DevModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }],
 })

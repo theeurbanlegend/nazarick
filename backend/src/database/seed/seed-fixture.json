@@ -1,0 +1,163 @@
+{
+  "merchant": {
+    "email": "wanjiru@kinyozifreshcuts.example",
+    "password": "kinyozi-fresh-2026",
+    "business": {
+      "name": "Kinyozi Fresh Cuts",
+      "category": "BARBERSHOP",
+      "location": "Ngara Rd, Nairobi",
+      "contactPhone": "+254700100200",
+      "contactEmail": "hello@kinyozifreshcuts.example"
+    }
+  },
+  "admin": {
+    "email": "ops@jiranipoints.example",
+    "password": "jirani-ops-2026"
+  },
+  "campaigns": [
+    {
+      "key": "cuts",
+      "joinCode": "KINYOZI-CUT",
+      "name": "10th cut free",
+      "earningRule": { "type": "PER_VISIT", "value": 1 },
+      "rewardThreshold": 10,
+      "rewardDescription": "One free haircut",
+      "terms": "One reward per visit. Not exchangeable for cash.",
+      "status": "ACTIVE",
+      "daysAgo": 45
+    },
+    {
+      "key": "beard",
+      "joinCode": "KINYOZI-BRD",
+      "name": "Beard care club",
+      "earningRule": { "type": "PER_AMOUNT", "value": 100 },
+      "rewardThreshold": 15,
+      "rewardDescription": "Free beard trim and oil treatment",
+      "terms": null,
+      "status": "ACTIVE",
+      "daysAgo": 30
+    },
+    {
+      "key": "kids",
+      "joinCode": "KINYOZI-KDS",
+      "name": "Kids cut Saturdays",
+      "earningRule": { "type": "PER_VISIT", "value": 2 },
+      "rewardThreshold": 8,
+      "rewardDescription": "Free kids haircut",
+      "terms": "Saturdays only, children under 12.",
+      "status": "PAUSED",
+      "daysAgo": 20
+    }
+  ],
+  "customers": [
+    {
+      "key": "otieno",
+      "displayName": "Otieno",
+      "contact": { "type": "PHONE", "value": "+254700111001" },
+      "customerCode": "JP-7K3Q"
+    },
+    {
+      "key": "achieng",
+      "displayName": "Achieng",
+      "contact": { "type": "EMAIL", "value": "achieng.atieno@mail.example" },
+      "customerCode": "JP-A4CH"
+    },
+    {
+      "key": "kamau",
+      "displayName": "Kamau",
+      "contact": { "type": "PHONE", "value": "+254700111003" },
+      "customerCode": "JP-K9MU"
+    },
+    {
+      "key": "amina",
+      "displayName": "Amina",
+      "contact": { "type": "EMAIL", "value": "amina.hassan@mail.example" },
+      "customerCode": "JP-AM5N"
+    },
+    {
+      "key": "kiprono",
+      "displayName": "Kiprono",
+      "contact": { "type": "PHONE", "value": "+254700111005" },
+      "customerCode": "JP-KP7R"
+    }
+  ],
+  "memberships": [
+    {
+      "customer": "otieno",
+      "campaign": "cuts",
+      "daysAgo": 44,
+      "history": [
+        { "type": "EARN", "daysAgo": 44 },
+        { "type": "EARN", "daysAgo": 40 },
+        { "type": "EARN", "daysAgo": 37 },
+        { "type": "EARN", "daysAgo": 33 },
+        { "type": "EARN", "daysAgo": 30 },
+        { "type": "EARN", "daysAgo": 26 },
+        { "type": "EARN", "daysAgo": 23 },
+        { "type": "EARN", "daysAgo": 19 },
+        { "type": "EARN", "daysAgo": 16 },
+        { "type": "EARN", "daysAgo": 12 },
+        { "type": "REDEEM", "daysAgo": 12 },
+        { "type": "EARN", "daysAgo": 8 },
+        { "type": "EARN", "daysAgo": 4 }
+      ]
+    },
+    {
+      "customer": "achieng",
+      "campaign": "cuts",
+      "daysAgo": 35,
+      "history": [
+        { "type": "EARN", "daysAgo": 35 },
+        { "type": "EARN", "daysAgo": 31 },
+        { "type": "EARN", "daysAgo": 27 },
+        { "type": "EARN", "daysAgo": 24 },
+        { "type": "EARN", "daysAgo": 20 },
+        { "type": "EARN", "daysAgo": 17 },
+        { "type": "EARN", "daysAgo": 13 },
+        { "type": "EARN", "daysAgo": 9 },
+        { "type": "EARN", "daysAgo": 5 }
+      ]
+    },
+    {
+      "customer": "achieng",
+      "campaign": "beard",
+      "daysAgo": 21,
+      "history": [
+        { "type": "EARN", "daysAgo": 21, "purchaseAmountKes": 650 },
+        { "type": "EARN", "daysAgo": 7, "purchaseAmountKes": 400 }
+      ]
+    },
+    {
+      "customer": "kamau",
+      "campaign": "beard",
+      "daysAgo": 28,
+      "history": [
+        { "type": "EARN", "daysAgo": 28, "purchaseAmountKes": 500 },
+        { "type": "EARN", "daysAgo": 18, "purchaseAmountKes": 450 },
+        { "type": "EARN", "daysAgo": 6, "purchaseAmountKes": 500 },
+        { "type": "EARN", "daysAgo": 0, "purchaseAmountKes": 100, "pending": true }
+      ]
+    },
+    {
+      "customer": "amina",
+      "campaign": "cuts",
+      "daysAgo": 10,
+      "history": [
+        { "type": "EARN", "daysAgo": 10 },
+        { "type": "EARN", "daysAgo": 3 }
+      ]
+    },
+    {
+      "customer": "amina",
+      "campaign": "kids",
+      "daysAgo": 18,
+      "history": [{ "type": "EARN", "daysAgo": 18 }]
+    },
+    {
+      "customer": "kiprono",
+      "campaign": "beard",
+      "daysAgo": 2,
+      "history": []
+    }
+  ]
+}

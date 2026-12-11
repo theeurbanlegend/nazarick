@@ -20,7 +20,7 @@ export enum AuthMode {
 }
 
 export const AUTH_MODE_KEY = 'auth-mode';
-export const ALLOW_SUSPENDED_KEY = 'allow-suspended';
+export const REQUIRE_ACTIVE_MERCHANT_KEY = 'require-active-merchant';
 export const ALLOW_NO_BUSINESS_KEY = 'allow-no-business';
 
 export const Public = () => SetMetadata(AUTH_MODE_KEY, AuthMode.PUBLIC);
@@ -28,7 +28,8 @@ export const CustomerAuth = () => SetMetadata(AUTH_MODE_KEY, AuthMode.CUSTOMER);
 export const MerchantOrCustomerAuth = () =>
   SetMetadata(AUTH_MODE_KEY, AuthMode.MERCHANT_OR_CUSTOMER);
 export const AdminOnly = () => SetMetadata(AUTH_MODE_KEY, AuthMode.ADMIN);
-export const AllowSuspended = () => SetMetadata(ALLOW_SUSPENDED_KEY, true);
+export const RequireActiveMerchant = () =>
+  SetMetadata(REQUIRE_ACTIVE_MERCHANT_KEY, true);
 export const AllowNoBusiness = () => SetMetadata(ALLOW_NO_BUSINESS_KEY, true);
 
 const principalOf = (ctx: ExecutionContext): Principal | undefined =>

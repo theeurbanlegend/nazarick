@@ -1,14 +1,17 @@
 import { UUID_PATTERN } from '../constants';
-import { validationFailed } from '../errors/app.exception';
 
 export function encodeCursor(id: string): string {
   return Buffer.from(id, 'utf8').toString('base64url');
 }
 
-export function decodeCursor(cursor: string | undefined): string | undefined {
+export type DecodedCursor = { id: string } | { invalid: true } | undefined;
+
+export function decodeCursor(cursor: string | undefined): DecodedCursor {
   if (cursor === undefined || cursor === '') return undefined;
   const id = Buffer.from(cursor, 'base64url').toString('utf8');
-  if (!UUID_PATTERN.test(id))
-    throw validationFailed('cursor', 'cursor is not valid');
-  return id;
+  return UUID_PATTERN.test(id) ? { id } : { invalid: true };
+}
+
+export function isUuid(value: string | undefined): value is string {
+  return value !== undefined && UUID_PATTERN.test(value);
 }

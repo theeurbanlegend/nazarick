@@ -87,6 +87,7 @@ export const CHAIN = {
   PENDING_TIMEOUT_MS: 10 * 60_000,
   JOB_BATCH_SIZE: 50,
   JOB_NAME: 'chain-confirmation',
+  RETRY_BACKOFF_MS: 10_000,
 } as const;
 
 export const CHAIN_ERROR_CODES = {
@@ -124,3 +125,11 @@ export const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const IDEMPOTENCY_SCOPE_PUBLIC = 'public';
 export const IDEMPOTENT_OPERATION_KEY = 'idempotent-operation';
+
+export const SEED = {
+  DAY_MS: 24 * 60 * 60_000,
+  EVENT_SPACING_MS: 60_000,
+  SUBMIT_DELAY_MS: 3_000,
+  CONFIRM_DELAY_MS: 45_000,
+  TX_HASH_BYTES: 32,
+} as const;

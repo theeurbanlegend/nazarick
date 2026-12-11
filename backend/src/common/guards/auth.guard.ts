@@ -9,9 +9,9 @@ import {
 } from '../constants';
 import {
   ALLOW_NO_BUSINESS_KEY,
-  ALLOW_SUSPENDED_KEY,
   AUTH_MODE_KEY,
   AuthMode,
+  REQUIRE_ACTIVE_MERCHANT_KEY,
 } from '../decorators/auth.decorators';
 import { AppException, unauthenticated } from '../errors/app.exception';
 import {
@@ -69,7 +69,9 @@ export class AuthGuard implements CanActivate {
       throw this.forbidden();
     }
 
-    if (!this.metadata<boolean>(ALLOW_SUSPENDED_KEY, context)) {
+    if (!merchant.businessId) throw this.forbidden();
+    // Only operations whose contract documents MERCHANT_SUSPENDED refuse a suspended merchant.
+    if (this.metadata<boolean>(REQUIRE_ACTIVE_MERCHANT_KEY, context)) {
       await this.assertBusinessActive(merchant.businessId);
     }
     return true;
@@ -105,8 +107,7 @@ export class AuthGuard implements CanActivate {
     return { kind: TOKEN_TYPES.CUSTOMER, customerId: claims.sub };
   }
 
-  private async assertBusinessActive(businessId: string | null): Promise<void> {
-    if (!businessId) throw this.forbidden();
+  private async assertBusinessActive(businessId: string): Promise<void> {
     const business = await this.businesses.findOneBy({ id: businessId });
     if (!business) throw this.forbidden();
     if (business.status === MerchantStatus.SUSPENDED) {

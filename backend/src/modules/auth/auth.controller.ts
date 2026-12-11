@@ -8,7 +8,6 @@ import {
 } from '@nestjs/common';
 import {
   AllowNoBusiness,
-  AllowSuspended,
   CurrentMerchant,
   Public,
 } from '../../common/decorators/auth.decorators';
@@ -34,7 +33,6 @@ export class AuthController {
     return this.auth.login(dto);
   }
 
-  @AllowSuspended()
   @AllowNoBusiness()
   @Get('me')
   getMe(@CurrentMerchant() merchant: MerchantPrincipal): Promise<AuthMe> {
