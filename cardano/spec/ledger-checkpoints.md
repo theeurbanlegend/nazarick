@@ -1,0 +1,202 @@
+# Ledger checkpoints: specification
+
+Status: **K0 in progress** (11 Dec 2026). §2–§4 are decided and the K1 validator is written (`validators/checkpoint.ak`). The costs (§8) wait on checklist §8, and the proof shape (§6) is OPEN.
+
+Replaces [`loyalty-points.md`](loyalty-points.md) (per-customer CIP-113 positions). Why: PRD, "Chain cost and the checkpoint model".
+
+---
+
+## 1. Purpose and trust boundary
+
+The loyalty ledger (balances and events) lives in the backend database. Its state is **checkpointed** to Cardano: each checkpoint is one transaction that replaces a single state UTxO's datum with a new header carrying Merkle roots of all balances and of the events since the previous checkpoint.
+
+What Cardano guarantees in v1:
+- checkpoints are **append-only**: each one extends the previous, with `epoch + 1` and a hash link, signed by the issuer;
+- checkpoints are **public, timestamped and ordered**: nobody can backdate, reorder or replace one;
+- any customer can **verify** their balance against the current state root with a proof (<1 KB).
+
+What it does not guarantee in v1: that each stamp was legitimate (the issuer signs the whole checkpoint), or that a merchant honours its points. Self-custody exit and merchant-led recovery are v2 (§9).
+
+---
+
+## 2. Actors and keys
+
+| Actor | Holds | Does |
+|---|---|---|
+| Issuer (platform backend) | the issuer signing key (env only) | builds and signs every checkpoint |
+| Settings UTxO (ContractsLibrary) | the issuer key hash, identified by its Settings NFT | read by the validator as a **reference input**; rotating the key = updating Settings |
+| Customer | nothing on-chain in v1 | verifies proofs; in v2 claims to a wallet |
+
+**Settings:**
+- The Settings datum's `current` is `IssuerSettings { issuer: VerificationKeyHash }`, encoded `Constr0[issuer]`. That is the single-field shape the library's `settings_typed` validator requires.
+- The validator finds the genuine Settings UTxO among the **reference inputs** by its NFT, using `contracts_library/settings/utils.get_settings_datum` with `has_nft_strict`.
+- The NFT's policy and asset name are **validator parameters**, so a look-alike UTxO without the NFT is ignored.
+- This follows the `cardano-init --contracts-library` template (`protocol_settings.ak`, `settings.ts`), proven on the devnet in round 1, rotation included (`tmp/sm-findings.md` §11).
+
+---
+
+## 3. On-chain state
+
+### 3.1 Thread token (the `checkpoint` validator's `mint` handler)
+
+- **Implementation:** `validators/checkpoint.ak` is **one script with a `mint` and a `spend` handler**. The thread-token policy id **is** the script hash, and the state address is `Script(that hash)`.
+  - **Why one script:** the policy has to check that the token lands at the state address, and the validator has to know the policy id. As two scripts, each would need the other's hash as a parameter, which is circular.
+- **Parameters:** `seed: OutputReference`, `settings_policy`, `settings_token_name`.
+- One-shot: minting is valid only in the transaction that spends `seed`.
+- **Init checks:**
+  - the issuer signs (R1);
+  - exactly one token is minted, asset name **`"jp-state"`**;
+  - it is sent to the script address with only ADA beside it, and the genesis datum (§3.2) inline.
+- **Never burned** in v1: any burn fails.
+- The token marks the one genuine state UTxO. Anything else at the script address is ignored by off-chain code.
+
+### 3.2 Datum: `CheckpointHeader` (inline)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `epoch` | Int | 0 at genesis, then 1, 2, 3, … |
+| `prev_header_hash` | ByteArray (32) | `blake2b_256(cbor.serialise(previous header))`; 32 zero bytes at genesis |
+| `state_root` | ByteArray (32) | MPF root of all balances (§4.1) |
+| `events_root` | ByteArray (32) | MPF root of this checkpoint's events (§4.2) |
+| `attestations_root` | ByteArray (32) | **Reserved for v2** merchant attestations (§9); the empty root in v1. Reserved now so v2 doesn't change the datum type |
+| `posted_at` | Int (POSIX ms) | when the checkpoint was posted; used by the v2 recovery timeout |
+
+**Genesis header:**
+- `epoch = 0`;
+- `prev_header_hash` and the three roots are all **32 zero bytes**, the empty MPF trie's root (`null_hash`);
+- `posted_at` lies inside the init transaction's validity range, so both bounds must be set.
+
+**Header hash:** `blake2b_256(serialise_data(header))`, the on-chain builtin's CBOR of the datum as `Data`. Off-chain code must produce the same bytes. This is checked on the devnet; see `tmp/sm-findings.md` §14.
+
+### 3.3 Validator: `checkpoint` (spend), redeemer `Advance`
+
+A spend of the state UTxO is valid only if **all** of these hold:
+
+| Rule | Check |
+|---|---|
+| **R1 issuer** | The transaction is signed by the issuer key hash read from the Settings UTxO in the reference inputs (identified by its NFT) |
+| **R2 own input is the state** | The input being validated holds the thread token. Exactly one input from this script address in the transaction (prevents double satisfaction) |
+| **R3 continuing output** | Exactly one output to this script address; it holds the thread token and only ADA besides it; lovelace not decreased |
+| **R4 inline datum** | The continuing output has an inline `CheckpointHeader` |
+| **R5 epoch** | `new.epoch == old.epoch + 1` |
+| **R6 hash link** | `new.prev_header_hash == blake2b_256(cbor.serialise(old))` |
+| **R7 time** | `new.posted_at` lies within the transaction's validity range, and `new.posted_at > old.posted_at` |
+| **R8 token supply** | The transaction mints or burns nothing under the thread-token policy |
+
+**Junk UTxOs** (anything sent to the script address without the thread token):
+- Spending one always fails (R2), and the state can't be spent alongside one, because only one script input is allowed.
+- They are harmless, and off-chain code ignores them. Their ADA is locked for good.
+
+The validator does **not** check the roots' contents. That is the v1 trust boundary (§1).
+
+---
+
+## 4. Off-chain trees (backend + `cardano/off-chain/`)
+
+Built with `@aiken-lang/merkle-patricia-forestry`. Same events ⇒ same roots (MPF is order-independent).
+
+### 4.1 State tree (two levels)
+
+- **Shop subtree**, one per business: key = `blake2b_256(membershipId)`, value = the **CBOR unsigned integer** encoding of the membership's **balance as of this checkpoint** (never negative) = sum of `pointsDelta` over its events in checkpoints `≤ epoch`.
+- **Top tree:** key = `blake2b_256(businessId)`, value = the shop subtree's root (32 raw bytes).
+- `state_root` = top tree root. A membership proof is two MPF proofs: membership ∈ shop subtree, shop root ∈ top tree.
+- No personal data: keys are hashes of internal IDs; values are integers.
+
+### 4.2 Events tree
+
+- key = `blake2b_256(eventId)`; value = CBOR array `[type, blake2b_256(membershipId), pointsDelta]`, where `type` is the text `EARN`, `REDEEM` or `ADJUSTMENT` and `pointsDelta` is a signed integer.
+- Lets a merchant audit exactly which events a checkpoint covered.
+
+### 4.3 Persistence
+
+**Decision for v1: rebuild** the trees deterministically from the database at each checkpoint, and keep only the latest confirmed checkpoint's trees in memory, to serve proofs.
+- This is simple and needs no snapshot tables. The build time is measured in checklist §8.3.
+- If it grows too slow, keep a snapshot per checkpoint (v2).
+- Proofs are only served for the latest **confirmed** checkpoint.
+
+---
+
+## 5. Tests
+
+### `aiken check` (K1)
+
+Positive:
+- [ ] init: thread token minted once, sent to the script with the genesis datum
+- [ ] `Advance` from epoch N to N + 1 with all rules satisfied
+
+Negative (each must fail):
+- [ ] not signed by the issuer (R1); signed by another key; Settings reference input missing; a fake Settings UTxO without the NFT
+- [ ] spending a UTxO at the script address without the thread token (R2); two script inputs in one transaction
+- [ ] thread token sent elsewhere; two continuing outputs; extra tokens in the continuing output; lovelace decreased (R3)
+- [ ] datum hash instead of inline datum (R4)
+- [ ] `epoch + 2`; same epoch (R5)
+- [ ] wrong `prev_header_hash` (R6)
+- [ ] `posted_at` outside the validity range; `posted_at` not after the previous one (R7)
+- [ ] a second thread token minted; the thread token burned (R8); the one-shot policy without spending its `OutputReference`
+
+### Devnet end-to-end (K2)
+
+init → checkpoint 1 → checkpoint 2 → each R1–R8 violation rejected by the node → a membership proof built off-chain verifies against the `state_root` read from the chain.
+
+---
+
+## 6. Off-chain interface (`cardano/off-chain/`)
+
+```ts
+buildInitTx(params: { issuer: Signer; settingsRef: OutRef; seedUtxo: OutRef }): Promise<{ txCbor: string; threadPolicyId: string; scriptAddress: string }>;
+buildCheckpointTx(params: { issuer: Signer; settingsRef: OutRef; header: CheckpointHeader }): Promise<{ txCbor: string; txHash: string }>;
+buildStateTree(balances: Array<{ businessId: string; membershipId: string; balance: number }>): Promise<StateTree>;
+buildEventsTree(events: Array<{ eventId: string; type: string; membershipId: string; pointsDelta: number }>): Promise<EventsTree>;
+proveMembership(tree: StateTree, businessId: string, membershipId: string): Promise<MembershipProof>;
+verifyMembership(stateRoot: string, proof: MembershipProof): Promise<boolean>;
+readStateDatum(provider: BlockchainProvider): Promise<CheckpointHeader>;
+```
+
+`TODO (K2):` the exact `Signer`, `OutRef`, `StateTree` and `MembershipProof` types.
+
+**OPEN, the contract disagrees:** a membership proof is **two** MPF proofs, one per tree level (§4.1), with two keys. `BalanceProof` in `docs/api/openapi.yaml` has one `key` and one `proof` array, described as "the JSON form of @aiken-lang/merkle-patricia-forestry". The human decides between:
+- (a) widening the contract, e.g. `proof: { shop: [...], top: [...] }` plus `businessKey`;
+- (b) a one-level tree keyed by `blake2b_256(businessId ‖ membershipId)`. This gives one proof, but loses per-shop subtree roots, which v2 merchant attestations and recovery rely on.
+
+---
+
+## 7. Deployment (K3, preprod)
+
+1. Settings UTxO with the issuer key hash (template from round 1).
+2. Init transaction: mint the thread token, lock it with the genesis datum.
+3. Optionally, reference-script UTxOs for the validator (measure the fee difference in checklist §8).
+4. README: thread-token policy ID, validator script hash and address, Settings NFT, genesis transaction hash.
+
+---
+
+## 8. Costs
+
+From checklist §8 (round 3); fill in at K0:
+
+| Item | Lovelace |
+|---|---|
+| Init (thread token + genesis) | `TODO` |
+| One checkpoint, validator inline | `TODO` |
+| One checkpoint, validator by reference script | `TODO` |
+| Reference-script UTxO deposit | `TODO` |
+| On-chain proof check (stretch) | `TODO` |
+
+---
+
+## 9. v2 hooks (not built in v1)
+
+- **Claim to self-custody:** a transaction proves a membership's balance against `state_root` and mints CIP-113 tokens to the customer's own wallet. Replay protection keyed by membership (not leaf hash); the next checkpoint records the balance as claimed. The backend locks the balance when a claim is requested.
+- **Merchant attestations:** merchants sign `(businessId, epoch, shop subtree root)` off-chain; the operator commits their root in `attestations_root`. Checked only on the recovery path.
+- **Recovery:** if no checkpoint is posted for `T` after `posted_at`, or a shop is skipped for `N` checkpoints, a merchant can prove its subtree and move it into its own UTxO; customers then claim against that.
+- **Data availability:** operator, merchant, an independent archive, and customers' proof receipts.
+
+---
+
+## 10. Open questions
+
+- ~~Settings identification and datum field~~: decided (§2).
+- ~~Thread-token asset name; junk-UTxO policy~~: decided (§3.1, §3.3).
+- ~~Rebuild versus snapshot~~: rebuild in v1 (§4.3).
+- ~~Value encodings for both trees~~: decided (§4.1, §4.2).
+- **OPEN** the `BalanceProof` shape against the two-level tree (§6).
+- `TODO` whether the validator is deployed as a reference script (cost, §8).
