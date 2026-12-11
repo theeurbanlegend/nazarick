@@ -1,0 +1,799 @@
+{
+  "label": "CORE-ONLY LOWER BOUND (native module logic)",
+  "protocolLimits": {
+    "max_tx_size": 16384,
+    "max_tx_ex_mem": "16500000",
+    "max_tx_ex_steps": "10000000000",
+    "max_val_size": "5000"
+  },
+  "setup": {
+    "cipPolicy": "7095b933bf063b63aaf9d2192d5d4632ecb4669f85954b26b89b73fa",
+    "registryInsert": "3a403fa8d2f88ef53d45b97488f55f3af029db8f6278252877ac7853db245160",
+    "campaigns": [
+      "c27d7293fc9c26b28bfa0a04aeeb462b4b5ec4fcae75d3294b1c0fa4",
+      "d5099720adf06890a27ab85a079aa498bc06373ea4dd16daba9c5ef2"
+    ],
+    "issuer": "729f33fede194c5b9d265f1414e7badcb255937d91af8c8e52a0b84d"
+  },
+  "s7b_placement": {
+    "after": {
+      "ok": true,
+      "tx": "7b2c550c9c5cb722136686221debd274505a414ec732c76355c939f0dafb62b7",
+      "fee": "568434"
+    },
+    "before": {
+      "ok": true,
+      "tx": "23aea498a0a4a8f5e77cb4998967288324e95b0c60e2784b17ec5d990f8085d9",
+      "fee": "567727"
+    },
+    "between": {
+      "ok": false,
+      "error": "withdrawal: script evaluation failed: Reward[2] failed: Error evaluated script: aadee3486a573f9d50e1e2f2d9b1aa39f09827f060aed0a05a0a5fb7 spent budget: { mem: 204779, steps: 74177010 }"
+    }
+  },
+  "s7b_allT2": {
+    "rows": [
+      {
+        "n": 1,
+        "medianFee": "519265",
+        "fees": [
+          "519265",
+          "519265",
+          "519265"
+        ],
+        "sizeBytes": 7036,
+        "mem": "641155",
+        "steps": "240006115",
+        "byScript": {
+          "PLB_spend": {
+            "count": 1,
+            "mem": "57983",
+            "steps": "19602537"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "102267",
+            "steps": "42955406"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "190396",
+            "steps": "69481606"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "260016",
+            "steps": "95306849"
+          }
+        },
+        "tx": "d1e2795f26714fbac58acdf8094c6707a8bd301f446173432a0f134b7cd300e4"
+      },
+      {
+        "n": 2,
+        "medianFee": "551274",
+        "fees": [
+          "551274",
+          "551274",
+          "551274"
+        ],
+        "sizeBytes": 7295,
+        "mem": "892466",
+        "steps": "324785560",
+        "byScript": {
+          "PLB_spend": {
+            "count": 2,
+            "mem": "115966",
+            "steps": "39205074"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "107193",
+            "steps": "44583965"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "369346",
+            "steps": "129836837"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "269468",
+            "steps": "98499967"
+          }
+        },
+        "tx": "a5b3085d3d0dda069b23bbe881851e973a096c30c1985fdd58f218df7138ac47"
+      },
+      {
+        "n": 5,
+        "medianFee": "643027",
+        "fees": [
+          "643027",
+          "643027",
+          "643027"
+        ],
+        "sizeBytes": 7979,
+        "mem": "1644039",
+        "steps": "578474301",
+        "byScript": {
+          "PLB_spend": {
+            "count": 5,
+            "mem": "289915",
+            "steps": "98012685"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "121971",
+            "steps": "49469642"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "903836",
+            "steps": "310252936"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "297824",
+            "steps": "108079321"
+          }
+        },
+        "tx": "8bfdcde61beda272cf69748bca808ffd2acc1629cdb38ba5115778801bc7c659"
+      },
+      {
+        "n": 10,
+        "medianFee": "793138",
+        "fees": [
+          "793138",
+          "793138",
+          "793138"
+        ],
+        "sizeBytes": 9119,
+        "mem": "2860874",
+        "steps": "990951808",
+        "byScript": {
+          "PLB_spend": {
+            "count": 10,
+            "mem": "579830",
+            "steps": "196025370"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "146601",
+            "steps": "57612437"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "1758866",
+            "steps": "600609373"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "345084",
+            "steps": "124044911"
+          }
+        },
+        "tx": "4a436bfddc5f88d8b4dbbb86cf0e3ec1409cf27aca6f0325af2a8418705e9827"
+      },
+      {
+        "n": 20,
+        "medianFee": "1095599",
+        "fees": [
+          "1095599",
+          "1095599",
+          "1095599"
+        ],
+        "sizeBytes": 11402,
+        "mem": "5321384",
+        "steps": "1823659618",
+        "byScript": {
+          "PLB_spend": {
+            "count": 20,
+            "mem": "1159660",
+            "steps": "392050740"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "195861",
+            "steps": "73898027"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "3495766",
+            "steps": "1189075043"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "439604",
+            "steps": "155976091"
+          }
+        },
+        "tx": "73c4d12fc16186ca83256a830c72343b8b1566b5437d60ba5ae4862f1c5b5dcf"
+      },
+      {
+        "n": 30,
+        "medianFee": "1398325",
+        "sizeBytes": 13691,
+        "mem": "7781894",
+        "steps": "2656367428",
+        "byScript": {
+          "PLB_spend": {
+            "count": 30,
+            "mem": "1739490",
+            "steps": "588076110"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "245121",
+            "steps": "90183617"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "5232666",
+            "steps": "1777540713"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "534124",
+            "steps": "187907271"
+          }
+        },
+        "tx": "48600b8001c2eef210e6eb84a316b4eeb9af2fbee01644c1b3d387cbbbff7d80",
+        "single": true
+      },
+      {
+        "n": 40,
+        "medianFee": "1701315",
+        "sizeBytes": 15986,
+        "mem": "10242404",
+        "steps": "3489075238",
+        "byScript": {
+          "PLB_spend": {
+            "count": 40,
+            "mem": "2319320",
+            "steps": "784101480"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "294381",
+            "steps": "106469207"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "6969566",
+            "steps": "2366006383"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "628644",
+            "steps": "219838451"
+          }
+        },
+        "tx": "3562389e99356e2bcc1e41941cf966dd944dd92338ac1535212fed7f56e601c2",
+        "single": true
+      },
+      {
+        "n": 41,
+        "medianFee": "1730978",
+        "sizeBytes": 16225,
+        "mem": "10475035",
+        "steps": "3568469621",
+        "byScript": {
+          "PLB_spend": {
+            "count": 41,
+            "mem": "2377303",
+            "steps": "803704017"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "299307",
+            "steps": "108097766"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "7129836",
+            "steps": "2420976552"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "638096",
+            "steps": "223031569"
+          }
+        },
+        "tx": "804747dc002242dc37597fe9433b58364269f3ceecdd98be4ed30d115e8d0757",
+        "single": true
+      }
+    ],
+    "fit_n_le_20": {
+      "F": 490356,
+      "m": 30277
+    },
+    "fit_all": {
+      "F": 490426,
+      "m": 30265
+    },
+    "largestOk": 41,
+    "firstFail": {
+      "n": 42,
+      "error": "the transaction takes 16427 bytes, more than the 16384 allowed"
+    }
+  },
+  "s7b_mixed": {
+    "rows": [
+      {
+        "n": 1,
+        "medianFee": "519265",
+        "fees": [
+          "519309",
+          "519265",
+          "519265"
+        ],
+        "sizeBytes": 7036,
+        "mem": "641155",
+        "steps": "240006115",
+        "byScript": {
+          "PLB_spend": {
+            "count": 1,
+            "mem": "57983",
+            "steps": "19602537"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "102267",
+            "steps": "42955406"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "190396",
+            "steps": "69481606"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "260016",
+            "steps": "95306849"
+          }
+        },
+        "tx": "b4c38665f7e26d96f2a76ddf32582b9453d80dc8b6883efb5126ccfb7af6b1d2"
+      },
+      {
+        "n": 2,
+        "medianFee": "538993",
+        "fees": [
+          "538993",
+          "535371",
+          "538993"
+        ],
+        "sizeBytes": 7273,
+        "mem": "754765",
+        "steps": "278083095",
+        "byScript": {
+          "PLB_spend": {
+            "count": 1,
+            "mem": "57983",
+            "steps": "19602537"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "102267",
+            "steps": "42955406"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "304006",
+            "steps": "107558586"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "260016",
+            "steps": "95306849"
+          }
+        },
+        "tx": "26bb93076940f074777c05e4f682499755706135ad8c6e1684330050efb596ff"
+      },
+      {
+        "n": 5,
+        "medianFee": "618620",
+        "fees": [
+          "618620",
+          "618620",
+          "618620"
+        ],
+        "sizeBytes": 7935,
+        "mem": "1370519",
+        "steps": "485714469",
+        "byScript": {
+          "PLB_spend": {
+            "count": 3,
+            "mem": "173949",
+            "steps": "58807611"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "112119",
+            "steps": "46212524"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "775038",
+            "steps": "266341532"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "278920",
+            "steps": "101693085"
+          }
+        },
+        "tx": "68085cd693c7b3c1707fda04c16dc2bab21139dab1c5949bff3140fa2a283b63"
+      },
+      {
+        "n": 10,
+        "medianFee": "721747",
+        "fees": [
+          "721747",
+          "720272",
+          "721747"
+        ],
+        "sizeBytes": 8911,
+        "mem": "2099961",
+        "steps": "736672117",
+        "byScript": {
+          "PLB_spend": {
+            "count": 5,
+            "mem": "289915",
+            "steps": "98012685"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "121971",
+            "steps": "49469642"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "1359758",
+            "steps": "468450752"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "297824",
+            "steps": "108079321"
+          }
+        },
+        "tx": "101aca30a210281b554471a92b4c5ff4a96f265f937ac07eae06f389631eae90"
+      },
+      {
+        "n": 20,
+        "medianFee": "940964",
+        "fees": [
+          "940964",
+          "940964",
+          "940964"
+        ],
+        "sizeBytes": 10917,
+        "mem": "3687328",
+        "steps": "1282602834",
+        "byScript": {
+          "PLB_spend": {
+            "count": 10,
+            "mem": "579830",
+            "steps": "196025370"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "146601",
+            "steps": "57612437"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "2585320",
+            "steps": "892260399"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "345084",
+            "steps": "124044911"
+          }
+        },
+        "tx": "79ccfe35707013adb123cc2a82260cb89e569ae9ca35f31ff668f2151f6069f3"
+      },
+      {
+        "n": 30,
+        "medianFee": "1160225",
+        "sizeBytes": 12924,
+        "mem": "5274695",
+        "steps": "1828533551",
+        "byScript": {
+          "PLB_spend": {
+            "count": 15,
+            "mem": "869745",
+            "steps": "294038055"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "171231",
+            "steps": "65755232"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "3810882",
+            "steps": "1316070046"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "392344",
+            "steps": "140010501"
+          }
+        },
+        "tx": "cc7effbc8424994998504dfe6b2c0730d8e1b91d7c06f04fdc073c8224d89fea",
+        "single": true
+      },
+      {
+        "n": 40,
+        "medianFee": "1382402",
+        "sizeBytes": 14935,
+        "mem": "6896966",
+        "steps": "2384539660",
+        "byScript": {
+          "PLB_spend": {
+            "count": 20,
+            "mem": "1159660",
+            "steps": "392050740"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "195861",
+            "steps": "73898027"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "5071348",
+            "steps": "1749955085"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "439604",
+            "steps": "155976091"
+          }
+        },
+        "tx": "7565205ae488e3fbf85d878249b358afa0f4bf05e1a7590258d598a0b6ef9b43",
+        "single": true
+      },
+      {
+        "n": 45,
+        "medianFee": "1499922",
+        "sizeBytes": 15964,
+        "mem": "7773667",
+        "steps": "2684942929",
+        "byScript": {
+          "PLB_spend": {
+            "count": 23,
+            "mem": "1333609",
+            "steps": "450858351"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "210639",
+            "steps": "78783704"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "5730966",
+            "steps": "1977085712"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "467960",
+            "steps": "165555445"
+          }
+        },
+        "tx": "081b89bb89150b687039bde9e75cfb552c9431b990c07fa3d38300f09afcd1bb",
+        "single": true
+      },
+      {
+        "n": 46,
+        "medianFee": "1514488",
+        "sizeBytes": 16134,
+        "mem": "7859039",
+        "steps": "2714891691",
+        "byScript": {
+          "PLB_spend": {
+            "count": 23,
+            "mem": "1333609",
+            "steps": "450858351"
+          },
+          "issuance_mint": {
+            "count": 1,
+            "mem": "210639",
+            "steps": "78783704"
+          },
+          "PLG": {
+            "count": 1,
+            "mem": "30493",
+            "steps": "12659717"
+          },
+          "core_third_party": {
+            "count": 1,
+            "mem": "5816338",
+            "steps": "2007034474"
+          },
+          "issuance_logic": {
+            "count": 1,
+            "mem": "467960",
+            "steps": "165555445"
+          }
+        },
+        "tx": "139592a0a71635af4c77bc1049670860df823d922a45f1f7b0a3f171176e449e",
+        "single": true
+      }
+    ],
+    "fit_n_le_20": {
+      "F": 499463,
+      "m": 22165
+    },
+    "fit_all": {
+      "F": 499524,
+      "m": 22115
+    },
+    "largestOk": 46,
+    "firstFail": {
+      "n": 47,
+      "error": "the transaction takes 16405 bytes, more than the 16384 allowed"
+    }
+  },
+  "s7a": {
+    "t1": {
+      "tx": "c03d5c834d9ae710cd86b861f4f67473da64b16063bfe29bc6fe2f0c673c614f",
+      "fee": "357963",
+      "minLovelaceBothAssets": "1439540",
+      "amount": [
+        {
+          "unit": "lovelace",
+          "policy_id": null,
+          "asset_name": "lovelace",
+          "quantity": "1439540"
+        },
+        {
+          "unit": "7095b933bf063b63aaf9d2192d5d4632ecb4669f85954b26b89b73fac27d7293fc9c26b28bfa0a04aeeb462b4b5ec4fcae75d3294b1c0fa4",
+          "policy_id": "7095b933bf063b63aaf9d2192d5d4632ecb4669f85954b26b89b73fa",
+          "asset_name": "asset1ccq320utfg7qyx33r6j0e5r6axjmmvgd3vygvl",
+          "quantity": "500"
+        },
+        {
+          "unit": "7095b933bf063b63aaf9d2192d5d4632ecb4669f85954b26b89b73fac27d7293fc9c26b28bfa0a04aeeb462b4b5ec4fcae75d3294b1c0fa46d",
+          "policy_id": "7095b933bf063b63aaf9d2192d5d4632ecb4669f85954b26b89b73fa",
+          "asset_name": "asset1rtwdrt3ke50r7nnmdfp8lxmc3m0aexamekd50g",
+          "quantity": "1"
+        }
+      ]
+    },
+    "t3": {
+      "tx": "1f40aa83106aabae4a4880d8930797f0910e0328a251454ddb5fba562e852212",
+      "fee": "516291",
+      "remaining": [
+        {
+          "unit": "lovelace",
+          "policy_id": null,
+          "asset_name": "lovelace",
+          "quantity": "1439540"
+        },
+        {
+          "unit": "7095b933bf063b63aaf9d2192d5d4632ecb4669f85954b26b89b73fac27d7293fc9c26b28bfa0a04aeeb462b4b5ec4fcae75d3294b1c0fa46d",
+          "policy_id": "7095b933bf063b63aaf9d2192d5d4632ecb4669f85954b26b89b73fa",
+          "asset_name": "asset1rtwdrt3ke50r7nnmdfp8lxmc3m0aexamekd50g",
+          "quantity": "1"
+        }
+      ],
+      "holdsMembershipOnly": true
+    },
+    "t2": {
+      "ok": true,
+      "tx": "c1c0ff7489eef68b84cf0de4fc606b2f38d178bb6ae7a7d0b320d7312284f777",
+      "fee": "519133",
+      "newPoints": "40"
+    },
+    "t3_partial_alone": {
+      "tx": "9e6398fab8bb8f17e86fd92f34250d7bf62778919cbf6dcaccfa62df83ab91ff",
+      "fee": "519309",
+      "mem": "641155",
+      "steps": "240006115"
+    }
+  },
+  "s7d": {
+    "queue": {
+      "batches": 5,
+      "n": 20,
+      "seconds": 13.407,
+      "positionsPerMinute": 447.5,
+      "txs": [
+        "e50ac9a71e56b34f6c805c987214c677b2156368f255a914677380cf332ce447",
+        "9dccaa295ffd0bfd7f3e455f719cf7dcb7b7e9aed1c6b0dcb8803848f741a685",
+        "e71db6c0b316018ab0e6bc80ee8a83ea63b0c22342b461e53f037373881be3ad",
+        "ff294b84cbac06cfa3b6b6c943905c0685e00c3dcf4748102293ff7bb2de41df",
+        "cf4939ba6320f6276ba671b475f0fa80b1677c6ef50775c1713685815a50fdd0"
+      ]
+    },
+    "flush": {
+      "ok": true,
+      "batch": "ab50e2a4ca7dad86c11a94ef013bd9c57be3291ed63dc40a761a130226b14b01",
+      "redeem": "9dd6b18335ec6e0b84e1e2e9ca9554d4acb0e21e524b6d6e2d8cf84f1acbc148",
+      "pointsAfter": "231"
+    }
+  }
+}
