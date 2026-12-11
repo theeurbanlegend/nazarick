@@ -1,6 +1,6 @@
 # Ledger checkpoints: specification
 
-Status: **K0 in progress** (11 Dec 2026). §2–§4 are decided and the K1 validator is written (`validators/checkpoint.ak`). The costs (§8) wait on checklist §8, and the proof shape (§6) is OPEN.
+Status: **K0 in progress** (11 Dec 2026). §2–§4 are decided and the K1 validator is written (`validators/checkpoint.ak`). The costs (§8) are measured. The proof shape (§6) is OPEN.
 
 Replaces [`loyalty-points.md`](loyalty-points.md) (per-customer CIP-113 positions). Why: PRD, "Chain cost and the checkpoint model".
 
@@ -164,7 +164,7 @@ readStateDatum(provider: BlockchainProvider): Promise<CheckpointHeader>;
 
 1. Settings UTxO with the issuer key hash (template from round 1).
 2. Init transaction: mint the thread token, lock it with the genesis datum.
-3. Optionally, reference-script UTxOs for the validator (measure the fee difference in checklist §8).
+3. A reference-script UTxO for the validator, at an issuer-controlled address (§8).
 4. README: thread-token policy ID, validator script hash and address, Settings NFT, genesis transaction hash.
 
 ---
@@ -175,11 +175,23 @@ From checklist §8 (round 3); fill in at K0:
 
 | Item | Lovelace |
 |---|---|
-| Init (thread token + genesis) | `TODO` |
-| One checkpoint, validator inline | `TODO` |
-| One checkpoint, validator by reference script | `TODO` |
-| Reference-script UTxO deposit | `TODO` |
-| On-chain proof check (stretch) | `TODO` |
+| Init (thread token + genesis) | fee 314,015; locks 1,719,690 in the state UTxO |
+| One checkpoint, validator inline | 323,071 (3,231 B; ≈295k mem / 118M steps) |
+| One checkpoint, validator by reference script | **254,855** (796 B; ≈318k mem / 126M steps) |
+| Reference-script UTxO deposit | 11,520,630 (applied script 2,466 B), plus a 276,029 fee |
+| On-chain proof check (stretch) | not measured |
+
+- Measured on the devnet, 11 Dec 2026; confirm on preprod at K3.
+- **The checkpoint fee doesn't depend on tree size:** roots of 10, 1,000 and 100,000 leaves gave the same fee (±411 lovelace of ExUnits noise).
+- **Trees** (`@aiken-lang/merkle-patricia-forestry` 1.3.1):
+
+| Leaves | Shops | Full state-tree build | Proof size, both levels |
+|---|---|---|---|
+| 10,000 | 100 | 4.4 s | median 605 B, max 779 B |
+| 100,000 | 1,000 | 44 s | 772 B |
+
+- The same inputs always give the same root.
+- **Submit to confirmation:** about 0.86 s on the devnet (1 s blocks). On preprod, expect about a minute at depth 2–3.
 
 ---
 
@@ -199,4 +211,7 @@ From checklist §8 (round 3); fill in at K0:
 - ~~Rebuild versus snapshot~~: rebuild in v1 (§4.3).
 - ~~Value encodings for both trees~~: decided (§4.1, §4.2).
 - **OPEN** the `BalanceProof` shape against the two-level tree (§6).
-- `TODO` whether the validator is deployed as a reference script (cost, §8).
+- **Decided: deploy the validator as a reference script.**
+  - It saves ≈68,000 lovelace per checkpoint, so the 11.52 ADA deposit is repaid after ≈170 checkpoints.
+  - Park it at an **issuer-controlled address**, not at the checkpoint script address, where its ADA could never be recovered (R2 refuses any spend of a script UTxO without the thread token).
+- Rebuild time grows linearly (≈0.44 ms per membership). If 44 s per checkpoint at 100,000 memberships becomes a problem, switch to a snapshot per checkpoint (§4.3).

@@ -1,0 +1,341 @@
+{
+  "rejections": {
+    "notSignedByIssuer": {
+      "rejected": true,
+      "stage": "submit",
+      "failure": "ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) PlutusFailure",
+      "scriptInfo": [
+        "SpendingScript"
+      ],
+      "causedBy": [
+        "error"
+      ]
+    },
+    "settingsRefMissing": {
+      "rejected": true,
+      "stage": "submit",
+      "failure": "ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) PlutusFailure",
+      "scriptInfo": [
+        "SpendingScript"
+      ],
+      "causedBy": [
+        "force headList []"
+      ]
+    },
+    "fakeSettingsNoNft": {
+      "rejected": true,
+      "stage": "submit",
+      "failure": "ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) PlutusFailure",
+      "scriptInfo": [
+        "SpendingScript"
+      ],
+      "causedBy": [
+        "force headList []"
+      ]
+    },
+    "epochPlus2": {
+      "rejected": true,
+      "stage": "submit",
+      "failure": "ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) PlutusFailure",
+      "scriptInfo": [
+        "SpendingScript"
+      ],
+      "causedBy": [
+        "error"
+      ]
+    },
+    "sameEpoch": {
+      "rejected": true,
+      "stage": "submit",
+      "failure": "ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) PlutusFailure",
+      "scriptInfo": [
+        "SpendingScript"
+      ],
+      "causedBy": [
+        "error"
+      ]
+    },
+    "wrongPrevHash": {
+      "rejected": true,
+      "stage": "submit",
+      "failure": "ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) PlutusFailure",
+      "scriptInfo": [
+        "SpendingScript"
+      ],
+      "causedBy": [
+        "error"
+      ]
+    },
+    "tokenSentElsewhere": {
+      "rejected": true,
+      "stage": "submit",
+      "failure": "ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) PlutusFailure",
+      "scriptInfo": [
+        "SpendingScript"
+      ],
+      "causedBy": [
+        "force tailList []"
+      ]
+    },
+    "secondTokenMinted": {
+      "rejected": true,
+      "stage": "submit",
+      "failure": "ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) PlutusFailure",
+      "scriptInfo": [
+        "MintingScript",
+        "SpendingScript"
+      ],
+      "causedBy": [
+        "error",
+        "error"
+      ]
+    },
+    "tokenBurned": {
+      "rejected": true,
+      "stage": "submit",
+      "failure": "ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) PlutusFailure",
+      "scriptInfo": [
+        "MintingScript",
+        "SpendingScript"
+      ],
+      "causedBy": [
+        "error",
+        "error"
+      ]
+    },
+    "twoScriptInputs": {
+      "rejected": true,
+      "stage": "submit",
+      "failure": "ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) PlutusFailure",
+      "scriptInfo": [
+        "SpendingScript",
+        "SpendingScript"
+      ],
+      "causedBy": [
+        "error",
+        "error"
+      ]
+    },
+    "junkSpentAsState": {
+      "rejected": true,
+      "stage": "submit",
+      "failure": "ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) PlutusFailure",
+      "scriptInfo": [
+        "SpendingScript"
+      ],
+      "causedBy": [
+        "error"
+      ]
+    },
+    "postedAtOutsideValidity": {
+      "rejected": true,
+      "stage": "submit",
+      "failure": "ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) PlutusFailure",
+      "scriptInfo": [
+        "SpendingScript"
+      ],
+      "causedBy": [
+        "error"
+      ]
+    },
+    "postedAtNotAfterPrevious": {
+      "rejected": true,
+      "stage": "submit",
+      "failure": "ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) PlutusFailure",
+      "scriptInfo": [
+        "SpendingScript"
+      ],
+      "causedBy": [
+        "error"
+      ]
+    },
+    "postedAtEqualPrevious_inRange": {
+      "rejected": true,
+      "stage": "submit",
+      "failure": "ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) PlutusFailure",
+      "scriptInfo": [
+        "SpendingScript"
+      ],
+      "causedBy": [
+        "error"
+      ]
+    }
+  },
+  "settings": {
+    "launchTx": "6af76f136bc504fed9abb1f468d4e400d1be6c235aa33a490256c65b2d50090e",
+    "policy": "5af05754e3b815d4e0d56d1b56a49bc55846c9e6208f7a69cadd7dd1",
+    "address": "addr_test1wpd0q465uwupt48q64k3k44yn0z4s3kfucsg77nfetwhm5ggua2f5"
+  },
+  "blueprint": {
+    "mintSpendSameHash": true,
+    "unappliedBytes": 2369
+  },
+  "script": {
+    "hash": "9395f21f5a7e236e7cc331c2ce89a64db09026b7205595062e6d7848",
+    "address": "addr_test1wzfetusltflzxmnucvcu9n5f5exmpypxkus9t9gx9ekhsjq32e3w8",
+    "appliedBytes": 2466
+  },
+  "encoding": {
+    "onchainDatumCbor": "d8799f00582000000000000000000000000000000000000000000000000000000000000000005820000000000000000000000000000000000000000000000000000000000000000058200000000000000000000000000000000000000000000000000000000000000000582000000000000000000000000000000000000000000000000000000000000000001b000001a266295ae0ff",
+    "canonicalCbor": "d8799f00582000000000000000000000000000000000000000000000000000000000000000005820000000000000000000000000000000000000000000000000000000000000000058200000000000000000000000000000000000000000000000000000000000000000582000000000000000000000000000000000000000000000000000000000000000001b000001a266295ae0ff",
+    "identical": true
+  },
+  "init": {
+    "hash": "a4e0c67b884649fdb768cfcf78afc51b3638632f9fc34aa19013de574670d7a1",
+    "fee": "314015",
+    "size": 3238,
+    "exUnits": [
+      {
+        "tag": "mint",
+        "mem": 190811,
+        "steps": 71449202
+      }
+    ],
+    "lockedLovelace": "1719690",
+    "confirmMs": 825,
+    "scriptBytesApplied": 2466
+  },
+  "advanceInline": [
+    {
+      "leaves": "10",
+      "hash": "f42a7e28468acbf79a77d4c58902c6640a6491723568f84b9aafdb31754b1364",
+      "fee": "323071",
+      "size": 3231,
+      "redeemers": [
+        {
+          "tag": "spend",
+          "mem": 294784,
+          "steps": 118119116
+        }
+      ],
+      "confirmMs": 1047,
+      "datumCbor": "d8799f015820a8aec61a000f89874c69beba48ca1fe07e7ac706e546fa6f60f2a9643f4fad865820a319a06877464973a0d53029739879c1e6bc8bf9911be088a7835515773bde03582067553faaf8fbeef8ee319cca7776d3e4c72c16ad0205fcfbbaade1cafc42f60b582000000000000000000000000000000000000000000000000000000000000000001b000001a266295ec8ff"
+    },
+    {
+      "leaves": "1000",
+      "hash": "bbba2e5ce17ac6b302675301f09fbf148eab63ab3cf10272f529abff25caf52e",
+      "fee": "323071",
+      "size": 3231,
+      "redeemers": [
+        {
+          "tag": "spend",
+          "mem": 294784,
+          "steps": 118119116
+        }
+      ],
+      "confirmMs": 859,
+      "datumCbor": "d8799f0258201280c151d4a5a6a6155b2d7f5fa270f51f52961022fa0268a4659cc3b70ee7b758206e58b4f4db60a6268d1a89209dd5be962ed00627dc8c3fca9ea15ddee4866f77582073030f07642c4f8b4abb9f46a0da5698c3ba81b44789d8ed0f9f521ad27013c0582000000000000000000000000000000000000000000000000000000000000000001b000001a2662962b0ff"
+    },
+    {
+      "leaves": "100000",
+      "hash": "50ed906769ce8df6579d9004e7c43c174df8cb961d4b3fdbf55678daefa6057a",
+      "fee": "322660",
+      "size": 3231,
+      "redeemers": [
+        {
+          "tag": "spend",
+          "mem": 290890,
+          "steps": 115541639
+        }
+      ],
+      "confirmMs": 1045,
+      "datumCbor": "d8799f035820707389a353cbc9cedcfb2036b79db68e36865f419f7060f2d1b0f94e012a9600582055952f49e6e94b5fda24916db1c4e089d1be4c101cd48ee55e8a6620969171485820c1b239b649a13f8fbdd7434ac255d4ae200345337050e18609b0f5496f943c18582000000000000000000000000000000000000000000000000000000000000000001b000001a266296698ff"
+    }
+  ],
+  "refScript": {
+    "hash": "01ab9e4ceb801db1cc9622d4242c53cca5ad2347a0aa2f18553a9e303c770252",
+    "deposit": "11520630",
+    "fee": "276029"
+  },
+  "advanceRef": [
+    {
+      "leaves": "10",
+      "hash": "a43bf7603f445a9633a57e5298e8ed77a6f0966a647d1113b1382c19460c66f8",
+      "fee": "254855",
+      "size": 796,
+      "redeemers": [
+        {
+          "tag": "spend",
+          "mem": 318205,
+          "steps": 125777913
+        }
+      ],
+      "confirmMs": 830,
+      "datumCbor": "d8799f0458201848c7ee959f0c56c73faa55a1811f57a2812961b3848f8b839ca5e1c88a74ea5820a319a06877464973a0d53029739879c1e6bc8bf9911be088a7835515773bde03582067553faaf8fbeef8ee319cca7776d3e4c72c16ad0205fcfbbaade1cafc42f60b582000000000000000000000000000000000000000000000000000000000000000001b000001a266296e68ff"
+    },
+    {
+      "leaves": "1000",
+      "hash": "98770326087cd3732a88665251a09204c420d87005f609b0fb419bc16582ace3",
+      "fee": "254855",
+      "size": 796,
+      "redeemers": [
+        {
+          "tag": "spend",
+          "mem": 318205,
+          "steps": 125777913
+        }
+      ],
+      "confirmMs": 1060,
+      "datumCbor": "d8799f055820fcf34bd177183aa8808833d312383e778e611ecb5f16c2ff5601f0245cad62c058206e58b4f4db60a6268d1a89209dd5be962ed00627dc8c3fca9ea15ddee4866f77582073030f07642c4f8b4abb9f46a0da5698c3ba81b44789d8ed0f9f521ad27013c0582000000000000000000000000000000000000000000000000000000000000000001b000001a266297250ff"
+    },
+    {
+      "leaves": "100000",
+      "hash": "a9c92cde0a4ecbdb940482e4ef36b19f70029776f22a4a4e9861cd7af96f938f",
+      "fee": "254855",
+      "size": 796,
+      "redeemers": [
+        {
+          "tag": "spend",
+          "mem": 318205,
+          "steps": 125777913
+        }
+      ],
+      "confirmMs": 854,
+      "datumCbor": "d8799f065820a130376495082806d0643ae5a9f5b7d4c19bf551505dace2c4d157e4fd1f20e4582055952f49e6e94b5fda24916db1c4e089d1be4c101cd48ee55e8a6620969171485820c1b239b649a13f8fbdd7434ac255d4ae200345337050e18609b0f5496f943c18582000000000000000000000000000000000000000000000000000000000000000001b000001a266297638ff"
+    }
+  ],
+  "summary": {
+    "inlineFeeMedian": "323071",
+    "refFeeMedian": "254855",
+    "inlineFees": [
+      "323071",
+      "323071",
+      "322660"
+    ],
+    "refFees": [
+      "254855",
+      "254855",
+      "254855"
+    ]
+  },
+  "readBack": {
+    "stateRootOnChain": "a7cc585ed6477d9c481d164236130e7dd89e0711580307bb30f331a53f53146e",
+    "matchesTree": true,
+    "proofVerifies": true,
+    "wrongBalanceVerifies": false,
+    "epoch": 7
+  },
+  "rejectionControl": {
+    "hash": "0ae0782ff304975a328f78202256bd2539af38f67cf0109281b8b4db0dba08eb",
+    "accepted": true,
+    "epoch": 8
+  },
+  "retry": {
+    "rejectedError": "{\"failure\":\"ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) PlutusFailure\",\"scriptInfo\":[\"SpendingScript\"],\"causedBy\":[\"error\"]}",
+    "rebuiltHash": "3ada8a1fe7e0ed975625ad59c0c1aa378571a5aa1d5a8d2002fb26a693982e8d",
+    "rebuiltEpoch": 9
+  },
+  "confirmMs": {
+    "all": [
+      1047,
+      859,
+      1045,
+      830,
+      1060,
+      854,
+      836
+    ],
+    "median": 859,
+    "max": 1060
+  }
+}
