@@ -150,6 +150,7 @@ paths:
               schema: { $ref: '#/components/schemas/Business' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /campaigns:
     get:
@@ -173,6 +174,7 @@ paths:
                   items:
                     type: array
                     items: { $ref: '#/components/schemas/Campaign' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
     post:
       tags: [campaigns]
@@ -191,6 +193,7 @@ paths:
               schema: { $ref: '#/components/schemas/Campaign' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /campaigns/{campaignId}:
     parameters:
@@ -228,6 +231,7 @@ paths:
               schema: { $ref: '#/components/schemas/Campaign' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: Rule change on a campaign with members (code CAMPAIGN_LOCKED)
@@ -322,6 +326,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/LookupResult' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
 
@@ -426,6 +431,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EventPage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
 
   /loyalty/events/{eventId}:
@@ -487,6 +493,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/MemberPage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
 
   /admin/merchants:
@@ -503,6 +510,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AdminMerchantPage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
@@ -531,6 +539,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AdminMerchant' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -549,6 +558,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EventPage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
