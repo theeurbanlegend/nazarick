@@ -1,15 +1,27 @@
 # Loyalty points: CIP-113 module specification
 
-Status: **C0 complete** (11 Dec 2026). Transaction shapes, shell behaviour, contention and the Settings-held issuer key are verified on a Yaci devnet against IOG's CIP-113 core.
+Status: **C0 complete; C1 validators written** (11 Dec 2026).
+- Transaction shapes, the membership token, batching, contention and the Settings-held issuer key are verified on a Yaci devnet against IOG's CIP-113 core.
+- The validator rules (§6) are checked by `aiken check` (§7).
 
-Sources: the CIP-113 core and module docs, ContractsLibrary's Event-triggered assets spec (`docs/event-triggered-assets/spec.md` in `input-output-hk/contracts-library`), and the library's CIP-113 deployment reference (`offchain/meshjs/e2e/src/cip113/deploy.ts`). This module follows the Event-triggered assets structure: separate minting, transfer and third-party logic; registry node insertion; PLB custody.
+Sources:
+- the CIP-113 core and module docs;
+- ContractsLibrary's Event-triggered assets spec (`docs/event-triggered-assets/spec.md` in `input-output-hk/contracts-library`);
+- the library's CIP-113 deployment reference (`offchain/meshjs/e2e/src/cip113/deploy.ts`).
+
+This module follows the Event-triggered assets structure:
+- separate minting, transfer and third-party logic;
+- the policy id resolved at runtime from the registry node;
+- registration-only `publish`;
+- PLB custody.
 
 ## 1. Summary
 
 Merchant loyalty points are a **CIP-113 programmable token** custodied at the Programmable Logic Base (PLB). Ownership is the UTxO's inline **stake credential**, as in CIP-113.
 
-- **Earn** mints points into a customer's position.
-- **Redeem** burns them from the position.
+- **Join** mints a customer's **membership token** for a campaign into a new position, usually together with their first points.
+- **Earn** mints points into positions. Earns are **batched**: one transaction carries many positions, with one action per position.
+- **Redeem** burns points from one position, in its own transaction, sent immediately.
 - **Customer-initiated transfers are rejected:** points are non-transferable and merchant-specific.
 - **v1 custody is keyless:**
   - Each customer's position is owned by a **placeholder credential** nobody holds a key for.
@@ -21,10 +33,10 @@ Merchant loyalty points are a **CIP-113 programmable token** custodied at the Pr
 
 | Role | Who | Key |
 |---|---|---|
-| Issuer | The JiraniPoints platform, acting on a merchant's instruction (the backend) | One platform issuer signing key, from env only. Per-merchant keys are v2 |
-| Customer (v1) | Wallet-less; identified by email or phone off-chain | None. Placeholder credential `blake2b_224(PLATFORM_OWNER_SALT ‖ customerId)`, used as a **VerificationKey** stake credential |
+| Issuer | The JiraniPoints platform, acting on a merchant's instruction (the backend) | One platform issuer signing key, from env only; its hash lives in Settings (§3.4). Per-merchant keys are v2 |
+| Customer (v1) | Wallet-less; identified by email or phone off-chain | None. Placeholder credential `blake2b_224(PLATFORM_OWNER_SALT ‖ customerId)`, used as a **VerificationKey** stake credential. The salt comes from env only |
 | Customer (v2, claimed) | Has a CIP-30 wallet | Their own stake key |
-| Settings admin | The platform | Owns the ContractsLibrary Settings instance (§3.4), if Settings is used |
+| Settings admin | The platform | Owns the ContractsLibrary Settings instance (§3.4) |
 
 ## 3. State model
 
@@ -32,167 +44,230 @@ Merchant loyalty points are a **CIP-113 programmable token** custodied at the Pr
 
 - **One platform policy** `cip_policy`, registered once in the CIP-113 registry.
   - `cip_policy = issuance_mint(Script(minting_logic_hash), params_policy)`, from the core.
-- **Asset name = campaign tag** = `blake2b_224(utf8(campaignId))`, 28 bytes.
-  - Points are therefore scoped to a campaign, and so to its merchant.
-  - The campaign id is a uuid, not personal data.
-- **Quantity = points.**
+- **Campaign tag** = `blake2b_224(utf8(campaignId))`, 28 bytes. The campaign id is a uuid, not personal data.
+- **Two asset names per campaign:**
+
+| Asset | Name | Quantity |
+|---|---|---|
+| Points | `tag` (28 bytes) | the customer's points |
+| Membership | `tag ‖ "m"` (29 bytes) | exactly 1 per position; minted at join, never burned |
 
 ### 3.2 Position
 
 - **One position per (customer, campaign)**, at the PLB:
-  - Address: payment credential = PLB script, stake credential = the customer's owner credential.
-  - Value: min-ADA + `cip_policy.<campaign tag>` × points.
-  - Datum: inline `Constr0[]` (unit). The owner credential is the only state; v2 claim needs nothing more.
-- **A position is never removed.** The third-party path pairs every spent PLB input with an output at the same address and datum, carrying at least the input's lovelace. So burning a whole position leaves a **token-less shell** at the same address, holding the same min-ADA.
-- **A shell is frozen for good** (verified on the devnet). The core `third_party` script rejects every spend of a PLB input that no longer holds the policy: a top-up, a sweep with no mint, a smaller re-creation, even an unchanged one. The holder path needs the placeholder's signature, which nobody has.
-  - Each full redemption therefore **strands the position's min-ADA**. This is a unit-economics cost.
-  - After a full redemption, the customer's next earn in that campaign opens a **new position (T1)** at the same address.
-  - Positions are minted with the **minimum** ADA the ledger accepts (about 1.2 ADA on the devnet's parameters), to keep the stranded amount small.
+  - **Address:** payment credential = PLB script, stake credential = the customer's owner credential (inline).
+  - **Value:** min-ADA + 1 membership + the points, with the points asset absent at 0.
+  - **Datum:** inline `Constr0[]` (unit). The owner credential is the only state; v2 claim needs nothing more.
+  - **No reference script.**
+- **A position lives for good.**
+  - The third-party path pairs every spent PLB input with an output at the same address. The core rejects spending a PLB input that no longer holds the policy (verified: a token-less shell is frozen).
+  - The **membership token** keeps every position holding the policy, so a position with 0 points takes the next earn through T2. Its min-ADA is a **deposit, never stranded** (verified on the devnet).
+- The min-ADA is the ledger minimum for a position holding both assets: **1,439,540 lovelace** on the devnet's parameters.
 
 ### 3.3 Registry node
 
-Three **separate** logic scripts, each a Plutus V3 withdraw-0.
-- **Why separate:** with one shared hash the script couldn't tell which role the core invoked it in without inspecting the core withdrawals, an easy place to open a hole.
+Three **separate** logic scripts, each a Plutus V3 withdraw-0, in `validators/loyalty_points.ak`:
+- **Why separate:** with one shared hash, the script couldn't tell which role the core invoked it in without inspecting the core withdrawals, an easy place to open a hole.
 - **Cost:** one stake registration and deposit per script.
 
-| Field | Value |
+| Node field | Value |
 |---|---|
-| `minting_logic_script` | ours: `loyalty_points_mint` (must be a Script credential; a VerificationKey aborts registration) |
-| `transfer_logic_script` | ours: `loyalty_points_transfer`, always rejects |
-| `third_party_logic_script` | ours: `loyalty_points_third_party` |
-| `unfracking_logic_script` | forbidden (empty vkey) |
+| `minting_logic_script` | `loyalty_points.minting_logic` (a Script credential; a VerificationKey aborts registration) |
+| `transfer_logic_script` | `loyalty_points.transfer_logic`, always rejects |
+| `third_party_logic_script` | `loyalty_points.third_party_logic` |
+| `unfracking_logic_script` | forbidden: empty vkey `VerificationKey(#"")` |
 | `global_state_cs` | empty |
 
-- **`publish` handlers:** every script's `publish` accepts **only** stake-credential **registration**. This is the CIP-113 dummy module's handler. Deregistration and any other certificate fail (I7).
+- **The stance is pinned at registration:** `minting_logic` is parameterised with the transfer and third-party script hashes and the PLB hash, and refuses to register a node with any other stance.
+- **`publish` handlers:** each script accepts **only** its own stake-credential **registration** (`contracts_library/withdraw_zero.accept_registration`, as in the CIP-113 dummy module). Deregistration and every other certificate fail (I7).
 
-### 3.4 Issuer key location
+### 3.4 Issuer key: ContractsLibrary Settings
 
-- **Decided: a ContractsLibrary Settings UTxO holds the issuer key hash** (verified on the devnet).
-  - `loyalty_points_mint` and `loyalty_points_third_party` read it as a **reference input**, following the repo's `protocol_settings.ak` and `settings.ts` pattern.
-  - Settings is parameterised by `settings_policy` and `settings_token_name`. Its `current` is the single-field record `LoyaltySettings { issuer: VerificationKeyHash }`, the `Constr(0, [_])` shape the library's `settings_typed` validator requires.
-  - **Rotation:** propose and then apply a new issuer key in Settings. The token and registry node stay unchanged. Verified: after rotation the new key mints and the old key fails.
-  - **Cost:** about 54,000 lovelace extra per transaction compared with a signature-only native script.
+- A ContractsLibrary **Settings** UTxO holds the issuer key hash.
+  - `minting_logic` and `third_party_logic` read it as a **reference input** (`contracts_library/settings/utils.get_settings_datum`), as in the repo's `protocol_settings.ak` and `settings.ts`.
+  - Its `current` is `LoyaltySettings { issuer: VerificationKeyHash }`, the single-field `Constr(0, [_])` shape the library's `settings_typed` validator requires.
+  - It is separate from the gift card's Settings instance.
+- **Rotation:** propose and then apply a new key in Settings. The token and registry node stay unchanged. Verified on the devnet: after rotation the new key mints and the old one fails.
+- **Cost:** about 54,000 lovelace per transaction over a signature-only native script.
 
 ### 3.5 Script parameters
 
 | Script | Parameters |
 |---|---|
-| `loyalty_points_mint` | `plb_cred` (PLB script hash); `settings_policy`, `settings_token_name` |
-| `loyalty_points_third_party` | `plb_cred`; `cip_policy`; `settings_policy`, `settings_token_name` |
-| `loyalty_points_transfer` | none |
+| `minting_logic` | `MintParams { registry_node_cs, plb, transfer_logic, third_party_logic, settings_policy, settings_token_name }` |
+| `third_party_logic` | `ThirdPartyParams { registry_node_cs, settings_policy, settings_token_name }` |
+| `transfer_logic` | none |
 
-**`loyalty_points_mint` cannot take `cip_policy` as a parameter.** The policy id is derived from `minting_logic_hash`, so the dependency would be circular. Instead the script requires that the transaction mints **exactly one policy** with **exactly one asset name**, and treats that policy as `cip_policy`. The core's `issuance_logic` ties that policy to this script.
+- **No script takes `cip_policy` as a parameter.** The policy id is derived from `minting_logic`'s hash, so the dependency would be circular.
+- Each script **resolves the policy at runtime** from the registry node whose matching logic field is its own credential.
+  - `minting_logic`: the node in the reference inputs, or in the outputs at registration.
+  - `third_party_logic`: the node in the reference inputs.
 
 ## 4. Transactions
 
-All transactions are **issuer-signed** and **issuer-funded**, with **one action per transaction** in v1 (no batching).
+All transactions are **issuer-signed** and **issuer-funded**.
 
 Common pieces:
 - **Reference inputs:** the core protocol-params UTxO, our registry node and the Settings UTxO.
 - **Core issuance withdrawals:** `issuance_logic` takes a redeemer Map `{ cip_policy → RefInput{ node_idx } }`.
 - **Mint redeemer:** `IssuanceMintRedeemer{ params_idx }`.
+- **Our `minting_logic` redeemer** is `Register`, `Earn` or `Redeem`. It only selects which rules apply; each mode is checked against the transaction's shape.
 
-| # | Transaction | Inputs | Mint | Withdraw-0s | Outputs | Signed by |
+| # | Transaction | Spent positions | Mint | Withdraw-0s | Outputs | Signed by |
 |---|---|---|---|---|---|---|
-| T0 | **Register** | issuer funds | — | — | Registry node insert for `cip_policy` (`RegistryInsert{ key, minting_logic_script }`); stake registrations for the three logic scripts; reference-script UTxOs | Issuer |
-| T1 | **Earn (new position)** | issuer funds | +n `cip_policy.<tag>` | `loyalty_points_mint`; core `issuance_logic` | one PLB output: owner = customer credential, minimum ADA + n, datum `Constr0[]` | Issuer |
-| T2 | **Earn (existing position)** | the position (PLB, `BaseSpendRedeemer{ params_idx, wdrl_idx }`) + issuer funds | +n | PLG `ThirdPartyAct`; core `third_party` (`ThirdPartyRedeemer{ registry_node_idx, outputs_start_idx }`); `loyalty_points_third_party`; `loyalty_points_mint`; core `issuance_logic` | paired output: same address and datum, lovelace ≥ input, quantity q + n | Issuer |
-| T3 | **Redeem** | as T2 | −t (t = the campaign's reward threshold) | as T2 | paired output: same address and datum, lovelace ≥ input, quantity q − t (a frozen token-less shell if 0, §3.2) | Issuer |
-| T4 | **Owner transfer** | — | — | — | **Always rejected** (§5 I3) | — |
-| T5 | **Claim (v2)** | the placeholder position | — | as T2, without the mint ones | the paired output stays at the placeholder as a token-less shell; a destination output (before `outputs_start_idx`) at PLB + the **customer's own credential** carries the q points | Issuer **and** the new owner (required signer) |
+| T0 | **Register** | — | registry node NFT only | `minting_logic` (`Register`) | registry node insert (`RegistryInsert{ key, minting_logic_script }`) with the pinned stance; stake registrations for the three logic scripts; reference-script UTxOs | Issuer |
+| T1 | **Earn, join** (a batch entry) | none for this customer and campaign | +1 `tag‖m`, +n `tag` | `minting_logic` (`Earn`); core `issuance_logic` | one new position | Issuer |
+| T2 | **Earn, top-up** (a batch entry) | the position (PLB, `BaseSpendRedeemer{ params_idx, wdrl_idx }`) | +n `tag` | PLG `ThirdPartyAct`; core `third_party` (`ThirdPartyRedeemer{ registry_node_idx, outputs_start_idx }`); `third_party_logic`; `minting_logic` (`Earn`); core `issuance_logic` | paired output: same owner and campaign, lovelace ≥ input, points q + n | Issuer |
+| **TB** | **Earn batch** | any number of T2 positions | the sum of all entries | as T2 (as T1 if no position is spent) | the paired T2 outputs, plus the T1 outputs | Issuer |
+| T3 | **Redeem** | exactly one position | −t `tag` (t = the campaign's reward threshold) | as T2, with `minting_logic` (`Redeem`) | paired output: same owner and campaign, lovelace ≥ input, points q − t (possibly 0; the membership stays) | Issuer |
+| T4 | **Owner transfer** | — | — | — | **Always rejected** (I3) | — |
+| T5 | **Claim (v2)** | the placeholder position | — | as T2, without the mint ones | not in v1: §10 | Issuer **and** the new owner (required signer) |
 
 Notes:
-- **`wdrl_idx`** is PLG's index among **all** script withdrawals, native-script ones included, in ledger (bytewise) order. Getting it wrong fails the PLB.
-- **Paired outputs** follow the ledger order of the spent PLB inputs, starting at `outputs_start_idx`. Destination outputs (T5 only) come before it.
-- **Which earn shape applies:** T2 when the customer has a position in the campaign that still holds points; otherwise T1, which includes after a full redemption (§3.2).
-- **Traceability:** each transaction carries CIP-20 metadata under **label 674**: `{"msg": ["jp:evt:<eventId>"]}`, with the backend event's uuid. **No personal data**: no names, contacts, purchase amounts or references.
+- **Batches mix T1 and T2 entries, across campaigns.** Earns for the same membership are merged off-chain into **one entry** per batch.
+- **Output order:**
+  - The paired T2 outputs follow the ledger order of the spent positions, as one contiguous block starting at `outputs_start_idx`.
+  - The T1 outputs go either all before that block or all after it (verified). An output placed inside the paired block fails the core.
+- **`wdrl_idx`** is PLG's index among **all** script withdrawals, native-script ones included, in ledger (bytewise) order.
+- **Which entry applies:** T2 when the customer has a position in the campaign (whatever its points, 0 included); T1 otherwise.
+- **Traceability:** each transaction carries CIP-20 metadata under **label 674**: `{"msg": ["jp:evt:<eventId>", ...]}`, one entry per backend event in the transaction. These are uuids only. **No personal data**: no names, contacts, purchase amounts or references.
 
-### 4.1 Submission rules (backend, implemented at C2/C3)
+### 4.1 Batching and submission (backend; BUILDMAP §7)
 
-- **At most one in-flight transaction per position.**
-  - An earn or redeem on a position whose previous transaction is still `PENDING` stays `NOT_SUBMITTED`.
-  - The confirmation job submits it once the previous one is `CONFIRMED`.
-  - Chaining on unconfirmed outputs is not used in v1.
+- **Earns are queued** and sent as one TB when the batch reaches `BATCH_MAX_ACTIONS`, when `BATCH_WINDOW_MINUTES` has passed since the oldest queued earn, or on a **redeem flush** (a redemption that needs that customer's queued points).
+  - All events in a batch share its `txHash`.
+- **`BATCH_MAX_ACTIONS`:** at most about 80% of the largest batch that fits (§9.1). With the core scripts attached inline, the transaction size limit (16,384 B) binds at n = 41 all-T2, or n = 46 mixed. Our Plutus logic's execution budget lowers that; it is re-measured on the devnet at C2.
+- **Redemptions are sent immediately**, one per transaction.
 - **One sequential submission queue** (first in, first out) carries **every** chain transaction.
-  - **Why:** all merchants share the platform's signing wallet, so concurrent earns at different shops would otherwise compete for the same fee UTxOs. That's a reliability issue, not a security one; the ledger already rejects double spends.
-  - Verified: with one issuer UTxO, a second unconfirmed earn fails (`BadInputsUTxO`, plus no collateral). Even with funds split into ten UTxOs, two builds that select from the whole wallet pick the same change UTxO and conflict.
-  - The queue also enforces the one-in-flight rule.
-  - Its timings (poll interval, retry limits) live in `backend/src/common/constants.ts`.
-- **After each submit, the builder must not reuse spent UTxOs.** Mesh's provider cache keeps address queries for about 10 s; clear it, or submit through the wallet, so the next build sees the new state.
+  - **Why:** all merchants share the platform's signing wallet, so concurrent transactions would compete for the same fee UTxOs. That's a reliability issue, not a security one; the ledger already rejects double spends.
+  - Verified: two unconfirmed transactions from one wallet conflict (`BadInputsUTxO`, no collateral), even with funds split across several UTxOs, because both builds pick the same change UTxO.
+  - The queue also gives **at most one in-flight transaction per position**: an action on a position whose previous transaction is `PENDING` waits for `CONFIRMED`.
+  - Queue timings (poll interval, retry limits) live in `backend/src/common/constants.ts`.
+- **After each submit,** the builder must not reuse spent UTxOs. Mesh's provider cache keeps address queries for about 10 s: clear it (`clearVolatile`) or submit through the wallet.
 - **v2 scaling:**
-  - Parallel submission needs the backend to **assign each in-flight transaction its own fee and collateral UTxO**. Verified on the devnet: with one 10 ADA UTxO assigned per transaction, both went through.
-  - Chaining a second earn on a position's unconfirmed output is accepted by the node (verified on the devnet), but is not used in v1.
+  - parallel submission, with a fee and collateral UTxO assigned per transaction (verified to work);
+  - chaining on unconfirmed outputs (accepted by the node, not used in v1).
 
 ## 5. Invariants
 
-- **I1:** points are created only by an issuer-signed mint and destroyed only by an issuer-signed burn.
-- **I2:** the third-party path never changes a position's owner. **v2 exception:** Claim (T5) moves points from a placeholder to a credential whose key **signs the transaction**.
-- **I3:** owner-initiated (transfer-path) movements always fail. This holds for keyless owners (the core's ownership check) and for claimed owners (`loyalty_points_transfer` rejects).
-- **I4:** the quantity of `cip_policy.<tag>` across the transaction's PLB inputs and outputs changes by **exactly** the minted amount (positive on earn, negative on redeem). No leakage, and positions never go negative.
-- **I5:** one action per transaction. A third-party transaction spends exactly one position, so no output can satisfy two actions.
-- **I6:** every output carrying `cip_policy` sits at the PLB, and every paired output keeps at least its input's lovelace. The first is also enforced by the core; it's re-checked here.
-- **I7:** no path deregisters a logic script's stake credential: every `publish` handler accepts registration only.
-- **I8:** a transaction touches exactly one asset name (campaign tag); the tag of a position never changes.
+- **I1:** points and membership are created only by an issuer-signed mint, and points are destroyed only by an issuer-signed redemption.
+- **I2:** no v1 transaction changes a position's owner. **v2 exception:** Claim (T5), signed by the new owner.
+- **I3:** owner-initiated (transfer-path) movements always fail. This holds for keyless owners (the core's ownership check) and for claimed owners (`transfer_logic` rejects).
+- **I4:** the mint of `cip_policy` equals exactly the sum of the per-position changes:
+  - points: Σ(out − in) per campaign;
+  - membership: +1 per join.
+  - No other asset name is minted.
+- **I5 (no double satisfaction):**
+  - In one transaction, each (owner, campaign) appears **at most once** among spent positions and at most once among output positions.
+  - Every spent position continues to exactly one output.
+  - In an earn batch, **no position decreases**, so points can never move between positions. A redemption spends exactly one position.
+- **I6:** every output holding `cip_policy` is a well-formed position:
+  - at the PLB with an inline owner;
+  - unit datum, no reference script;
+  - exactly one membership unit, and one campaign.
+  - A continuing position keeps at least its input's lovelace.
+- **I7:** no path deregisters a logic script's stake credential: every `publish` accepts registration only.
+- **I8:** the membership unit is never burned and never duplicated: a join mints exactly one into a new position.
+- **Issuer-authorised, not chain-enforced:** how a batch's minted points are split between positions, and that a join doesn't duplicate a position the transaction doesn't spend. The issuer signs the whole batch; the chain can't know the intended split. The backend's event ledger is the source of these amounts.
 
-## 6. Validator rules (C1)
+## 6. Validator rules (C1, `lib/loyalty_points/`)
 
-### `loyalty_points_mint` (withdraw-0)
+### Every withdraw handler except transfer
 
-- **Signature:** the issuer key from Settings (or the parameter) is in `extra_signatories`.
-- **One policy, one name:** the transaction mints exactly one policy with exactly one asset name, and a non-zero quantity.
-- **Positive mint without any spent PLB input of that policy (T1):**
-  - all minted tokens are in **one** PLB output;
-  - that output's stake credential is an inline VerificationKey credential;
-  - its datum is `Constr0[]`.
-- **Any other mint (T2, T3):** the transaction spends exactly one PLB input holding that policy. `loyalty_points_third_party` checks the rest.
+The issuer key from Settings (§3.4) is in `extra_signatories`.
 
-### `loyalty_points_third_party` (withdraw-0)
+### `minting_logic`
 
-- **Signature:** the issuer key is in `extra_signatories`.
-- **One input:** exactly one spent PLB input holds `cip_policy` (I5). Its owner is O and its tag is the single asset name t (I8). Shells never reach this script: the core rejects them first (§3.2).
-- **No owner change (I2):**
-  - all PLB outputs carrying `cip_policy` are owned by O;
-  - no output carrying `cip_policy` leaves the PLB (I6);
-  - v1 allows no destination outputs.
-- **Exact quantity change (I4):** Σ outputs(`cip_policy`.t) − Σ inputs(`cip_policy`.t) = the minted quantity of `cip_policy`.t.
+**`Register`:**
+- exactly one governed node is created in the outputs, and its registry NFT is minted;
+- the node's stance matches the parameters (§3.3);
+- nothing under `cip_policy` is minted;
+- no governed node is spent.
 
-### `loyalty_points_transfer` (withdraw-0)
+**`Earn` (`positions.valid_earn`):**
+- spent and output positions are each unique by (owner, campaign);
+- every spent position continues to an output with the same key, **more points** and at least its lovelace;
+- every output position without a spent match is a **join**;
+- the mint of `cip_policy` equals the sum of the increases, plus one membership unit per join, and nothing else;
+- at least one output position.
 
-- Always fails (I3).
+**`Redeem` (`positions.valid_redeem`):**
+- exactly one spent position and exactly one output position, with the same key;
+- **fewer points**, at least the input's lovelace;
+- the mint is exactly the decrease.
 
-### All three: `publish`
+Position parsing (`positions.position`) aborts on any output holding `cip_policy` that isn't a well-formed position (I6).
 
-- Accepts only a registration certificate for its own credential (I7).
+### `third_party_logic`
 
-## 7. Tests (Aiken, `aiken check`)
+- **Issuer signature, and a non-empty mint of `cip_policy`.**
+- **Why that's enough:** the core's issuance mint can't run without `minting_logic`, which checks every position in the transaction. A third-party spend with no mint (moving, sweeping or re-owning a position) always fails.
 
-Each allowed shape has a passing test. Each forbidden movement has a failing test.
+### `transfer_logic`
+
+Always fails (I3).
+
+### `publish`, all three
+
+Registration only (I7).
+
+## 7. Tests (`aiken check`, `lib/loyalty_points/logic.test.ak` and `validators/loyalty_points.ak`)
 
 **Pass:**
-- T1 mint into a new placeholder position;
+- T0 register with the pinned stance;
+- T1 join with points, and without;
 - T2 top-up;
-- T3 partial redeem;
-- T3 full redeem leaving a shell;
-- T1 into a new position next to an existing shell;
-- registration certificates for each script.
+- T2 top-up after a full redemption;
+- an earn batch mixing joins, top-ups and two campaigns;
+- `third_party_logic` with the issuer and a mint;
+- T3 partial redemption;
+- T3 full redemption keeping the membership;
+- registration for each script.
 
 **Fail:**
-- mint without the issuer's signature;
-- third-party action without the issuer's signature;
-- owner change on T2 or T3, with or without a destination output;
-- quantity change not matched by mint or burn, in either direction;
-- burn without the matching position decrease;
-- tokens sent to a non-PLB address;
-- two positions spent in one transaction;
-- two asset names minted, or a different tag in the output;
-- T1 output with a datum other than `Constr0[]`, or split across two outputs;
-- any call to `loyalty_points_transfer`;
-- a deregistration certificate for each script.
+- **Authorisation:**
+  - earn, redeem or third-party without the issuer's signature;
+  - signed by a key rotated out of Settings;
+  - no Settings reference.
+- **Registration:**
+  - a node with another transfer logic;
+  - registering while minting points.
+- **Third party without a mint:**
+  - an unchanged re-creation;
+  - a sweep of a position's lovelace.
+- **Owner change:** on earn or redeem (I2).
+- **Quantities (I4):**
+  - points added without a mint, or beyond it;
+  - a burn larger than the decrease;
+  - a redeem that increases;
+  - an earn that decreases;
+  - a position losing lovelace.
+- **Custody (I6):**
+  - points sent outside the PLB;
+  - a position with another datum.
+- **Membership (I8):**
+  - burned with the position;
+  - points without a membership unit;
+  - two units at join;
+  - a join beside an existing position;
+  - one output mixing two campaigns.
+- **Batches (I5):**
+  - two positions in one redemption;
+  - same-owner positions combined into one output;
+  - a join split across two outputs;
+  - owners swapped;
+  - one customer credited from another;
+  - a matching total with a decreasing position;
+  - a spent position missing from the outputs.
+- **Transfer and certificates:**
+  - any owner transfer;
+  - deregistration of each script.
 
-The devnet end-to-end test (C2, draft at `cardano/devnet/test/loyalty-points.e2e.test.ts`) runs:
+**Devnet end-to-end (C2):** the draft is at `cardano/devnet/test/loyalty-points.e2e.test.ts`. It covers:
 - register;
-- earn into a new position, then into an existing one;
-- redeem;
+- a batch with a join and a top-up;
+- redeem to 0;
+- a top-up after it;
 - an owner transfer, which is rejected.
 
 ## 8. Off-chain interface (used by the backend's chain adapter)
@@ -200,39 +275,47 @@ The devnet end-to-end test (C2, draft at `cardano/devnet/test/loyalty-points.e2e
 Exported from the `cardano/off-chain` package:
 
 ```ts
-ownerCredential(salt: string, customerId: string): string          // placeholder stake key hash (hex, 28 bytes)
-campaignTag(campaignId: string): string                            // asset name (hex, 28 bytes)
-buildEarnTx(action: { owner: string; campaignTag: string; points: number; eventId: string }): Promise<{ txCbor: string; txHash: string }>
+ownerCredential(salt: string, customerId: string): string   // placeholder stake key hash (hex, 28 bytes)
+campaignTag(campaignId: string): string                     // points asset name (hex, 28 bytes); membership = tag + "6d"
+buildEarnTx(entries: { owner: string; campaignTag: string; points: number; eventIds: string[] }[]): Promise<{ txCbor: string; txHash: string }>
 buildRedeemTx(action: { owner: string; campaignTag: string; points: number; eventId: string }): Promise<{ txCbor: string; txHash: string }>
 ```
 
-- **One action per call** (no batching in v1).
-- `buildEarnTx` picks T1 or T2 from the chain state of the owner's position.
-- Both builders sign with the issuer key and return the signed CBOR; the backend submits it through its `BlockchainProvider` and its submission queue (§4.1).
+- **`buildEarnTx` builds one batch (TB).** The backend merges earns per membership first, so each (owner, campaign) appears once. Each entry is a T1 or a T2, from the chain state of that position.
+- Both builders sign with the issuer key and return the signed CBOR. The backend's `ChainAnchor.buildAnchorTx(events)` maps onto them, then submits through its `BlockchainProvider` and its submission queue (§4.1).
 
 ## 9. Deployment
 
-1. **Deploy the CIP-113 core** (registry, PLB, PLG, delegates, protocol params, issuance) with ContractsLibrary's reference deployment (`offchain/meshjs/e2e/src/cip113/deploy.ts`). Do it on the **devnet** first, then **preprod**. No reusable preprod deployment exists.
-2. **Launch the Settings instance** holding the issuer key hash.
+1. **Deploy the CIP-113 core** (registry, PLB, PLG, delegates, protocol params, issuance) with ContractsLibrary's reference deployment. Do it on the **devnet** first, then **preprod**. No reusable preprod deployment exists.
+2. **Launch the loyalty Settings instance** holding the issuer key hash.
 3. **Register this module (T0):** stake-register the three logic scripts, insert the registry node, and publish the reference scripts.
 4. **Record** the script hashes, `cip_policy`, the registry node and the Settings instance in the README.
 
 ### 9.1 Costs
 
-Measured on the devnet (11 Dec 2026), with scripts attached inline; to be confirmed on preprod at C3.
+Measured on the devnet (11 Dec 2026) with the core scripts attached inline and **native-script module logic**. This is a lower bound: our Plutus logic is re-measured at C2. Confirm on preprod at C3.
 
 | Item | Lovelace |
 |---|---|
 | CIP-113 core deployment | 35,307,562 (12,000,000 stake deposits, 21,000,000 locked in genesis UTxOs, about 2,300,000 fees). Reference-script UTxOs for the 10 core scripts would add about 78,200,000 (estimate) |
 | Module registration | 3 stake registrations: 6,501,519 (6,000,000 deposits); registry node insert: 2,355,655 (2,000,000 locked in the node) |
-| Fee, T1 (signature-only logic) | 350,046 |
-| Fee, T1 reading Settings | 404,013 |
-| Fee, T2 / T3 | 510,326 |
-| Minimum ADA per position (stranded on full redemption) | 1,198,180 |
+| Earn batch fee ≈ F + m·n | all top-ups: F 490,356, m 30,277; mixed joins and top-ups: F 499,463, m 22,165. A join adds about 14,600, a top-up about 30,300. Linear in n |
+| Largest batch | all top-ups: n = 41 (16,225 B); mixed: n = 46. The transaction size limit binds first; reference scripts would remove about 6 KB |
+| Redeem (T3), alone | 519,309 |
+| Position deposit (min-ADA, membership + points) | 1,439,540, refundable in principle, never stranded |
+| Settings read | about +54,000 per transaction |
 
-Fees will change once reference scripts replace inline scripts.
+Our Plutus logic, from `aiken check`:
+- `minting_logic` costs about 600k mem / 191M steps for a single join, and about 250k mem per extra position;
+- `third_party_logic` is flat, at about 456k mem.
+
+That suggests m rises by roughly 20,000 lovelace, and the memory budget then binds before size (an estimated n ≈ 30). Both are to be confirmed at C2.
 
 ## 10. Open questions
 
-- **v2 claim:** confirm the deployed core accepts a third-party action that moves points without changing the total amount. The CIP text and the implementation docs disagree on whether an amount must change.
-- **v2:** per-merchant issuer keys, and a fee-UTxO pool for parallel submission.
+- **v2 claim:**
+  - With the membership token, a claim must move the points **and** the membership to a new position under the customer's credential.
+  - The paired output stays at the placeholder address, so the placeholder position becomes token-less, and the core then freezes it. Its min-ADA would be stranded once per claim.
+  - Confirm the deployed core accepts a third-party action that moves points without changing the total amount: the CIP text and the implementation docs disagree.
+- **v2:** per-merchant issuer keys; a fee-UTxO pool for parallel submission; reference scripts for the core, to raise the batch size and lower F.
+- **Optimisation (C2):** `valid_earn` matches positions with list scans, which is O(n²). Sorting or indexing them may cut our per-position cost.
