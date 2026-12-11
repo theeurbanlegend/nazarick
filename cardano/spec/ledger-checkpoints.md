@@ -1,6 +1,9 @@
 # Ledger checkpoints: specification
 
-Status: **K0 in progress** (11 Dec 2026). §2–§4 are decided and the K1 validator is written (`validators/checkpoint.ak`). The costs (§8) are measured. The proof shape (§6) is OPEN.
+Status: **K0 complete** (11 Dec 2026).
+- §2–§4 and §6's proof shape are decided, and the costs (§8) are measured on the devnet.
+- The K1 validator is written (`validators/checkpoint.ak`).
+- Left for K2: the exact off-chain TypeScript types (§6).
 
 Replaces [`loyalty-points.md`](loyalty-points.md) (per-customer CIP-113 positions). Why: PRD, "Chain cost and the checkpoint model".
 
@@ -154,9 +157,7 @@ readStateDatum(provider: BlockchainProvider): Promise<CheckpointHeader>;
 
 `TODO (K2):` the exact `Signer`, `OutRef`, `StateTree` and `MembershipProof` types.
 
-**OPEN, the contract disagrees:** a membership proof is **two** MPF proofs, one per tree level (§4.1), with two keys. `BalanceProof` in `docs/api/openapi.yaml` has one `key` and one `proof` array, described as "the JSON form of @aiken-lang/merkle-patricia-forestry". The human decides between:
-- (a) widening the contract, e.g. `proof: { shop: [...], top: [...] }` plus `businessKey`;
-- (b) a one-level tree keyed by `blake2b_256(businessId ‖ membershipId)`. This gives one proof, but loses per-shop subtree roots, which v2 merchant attestations and recovery rely on.
+**Decided 11 Dec (20:49): (a), contract widened.** `BalanceProof` in `docs/api/openapi.yaml` now carries both levels: `shopRoot`, `shop: { key, proof }` (shop root ∈ `stateRoot`) and `membership: { key, value: { balance }, proof }` (balance ∈ `shopRoot`), each `proof` in the JSON form of @aiken-lang/merkle-patricia-forestry. `MembershipProof` must serialise to exactly that shape. Per-shop subtrees stay, for audits and v2 recovery.
 
 ---
 
@@ -210,7 +211,7 @@ From checklist §8 (round 3); fill in at K0:
 - ~~Thread-token asset name; junk-UTxO policy~~: decided (§3.1, §3.3).
 - ~~Rebuild versus snapshot~~: rebuild in v1 (§4.3).
 - ~~Value encodings for both trees~~: decided (§4.1, §4.2).
-- **OPEN** the `BalanceProof` shape against the two-level tree (§6).
+- ~~The `BalanceProof` shape against the two-level tree (§6).~~ Decided: contract widened.
 - **Decided: deploy the validator as a reference script.**
   - It saves ≈68,000 lovelace per checkpoint, so the 11.52 ADA deposit is repaid after ≈170 checkpoints.
   - Park it at an **issuer-controlled address**, not at the checkpoint script address, where its ADA could never be recovered (R2 refuses any spend of a script UTxO without the thread token).
