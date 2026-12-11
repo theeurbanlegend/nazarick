@@ -5,6 +5,7 @@ import { EventView } from '../../common/presenters/presenters';
 import { decodeCursor, encodeCursor, isUuid } from '../../common/util/cursor';
 import { LoyaltyEvent } from '../../database/entities';
 import { LoyaltyEventRepository } from '../../database/repositories';
+import type { BalanceEntry } from 'nazarick-off-chain/ledger';
 import { Balance, EMPTY_BALANCE } from './balance';
 
 export interface EventFilter {
@@ -14,6 +15,8 @@ export interface EventFilter {
   membershipId?: string;
   eventId?: string;
   chainStatus?: ChainStatus;
+  /** Events whose chain submission failed and that have not confirmed since. */
+  chainFailed?: boolean;
 }
 
 interface BalanceRow {
@@ -75,6 +78,38 @@ export class LedgerService {
     return map.get(membershipId) ?? { ...EMPTY_BALANCE };
   }
 
+  /**
+   * Balances as checkpoint `epoch` commits them: every event confirmed at or
+   * before it (and confirmed events that predate checkpoints), plus, while a
+   * checkpoint is being built, the events assigned to it. The same inputs
+   * always give the same balances, which is what lets a proof be rebuilt later.
+   */
+  async checkpointBalances(
+    epoch: number,
+    buildingCheckpointId: string | null,
+    manager: EntityManager = this.events.manager,
+  ): Promise<BalanceEntry[]> {
+    const rows: {
+      business_id: string;
+      membership_id: string;
+      balance: string;
+    }[] = await manager.query(
+      `SELECT e.business_id, e.membership_id, SUM(e.points_delta) AS balance
+       FROM loyalty_events e
+       JOIN chain_transactions ct ON ct.loyalty_event_id = e.id
+       LEFT JOIN checkpoints cp ON cp.id = ct.checkpoint_id
+       WHERE (ct.status = $1 AND (cp.id IS NULL OR cp.epoch <= $2))
+          OR ct.checkpoint_id = $3
+       GROUP BY e.business_id, e.membership_id`,
+      [ChainStatus.CONFIRMED, epoch, buildingCheckpointId],
+    );
+    return rows.map((r) => ({
+      businessId: r.business_id,
+      membershipId: r.membership_id,
+      balance: Number(r.balance),
+    }));
+  }
+
   async findEvent(filter: EventFilter): Promise<EventView | null> {
     const { items } = await this.findEvents(filter, 1);
     return items[0] ?? null;
@@ -110,6 +145,12 @@ export class LedgerService {
       qb.andWhere('e.membershipId = :membershipId', filter);
     }
     if (filter.chainStatus) qb.andWhere('ct.status = :chainStatus', filter);
+    if (filter.chainFailed) {
+      qb.andWhere('ct.errorCode IS NOT NULL').andWhere(
+        'ct.status <> :confirmed',
+        { confirmed: ChainStatus.CONFIRMED },
+      );
+    }
     if (decoded) {
       qb.andWhere(
         '(e.createdAt, e.id) < (SELECT a.created_at, a.id FROM loyalty_events a WHERE a.id = :cursorId)',

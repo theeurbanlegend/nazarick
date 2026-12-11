@@ -4,8 +4,8 @@ import {
   ERROR_CODES,
   QR_PAYLOAD_PREFIX,
 } from '../src/common/constants';
-import { ChainConfirmationJob } from '../src/modules/chain/chain-confirmation.job';
 import { API, createTestApp } from './support/app';
+import { checkpointAndConfirm } from './support/checkpoints';
 import { resetDatabase } from './support/db';
 import {
   bearer,
@@ -21,6 +21,7 @@ import {
   seedAndLoginAdmin,
   setStatus,
 } from './support/fixtures';
+import { expectResponseToMatchContract } from './support/openapi-validator';
 
 describe('Counter operations', () => {
   let ctx: Awaited<ReturnType<typeof createTestApp>>;
@@ -29,7 +30,7 @@ describe('Counter operations', () => {
   let member: Record<string, any>;
   let memberPhone: string;
 
-  const runJob = () => ctx.app.get(ChainConfirmationJob).runOnce();
+  const runJob = () => checkpointAndConfirm(ctx.app);
 
   const earnVisits = async (
     count: number,
@@ -244,15 +245,14 @@ describe('Counter operations', () => {
       expect(res.body.error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
     });
 
-    it('records a PENDING chain tx with the points in pending balance', async () => {
+    it('queues the event for the next checkpoint with the points pending', async () => {
       const res = await earn(ctx.http, merchant.token, member.membership.id);
       expect(res.status).toBe(201);
       const { chainTx } = res.body.event;
-      expect(chainTx.status).toBe('PENDING');
-      expect(chainTx.txHash).toMatch(/^[0-9a-f]{64}$/);
-      expect(chainTx.explorerUrl).toEqual(expect.any(String));
-      expect(chainTx.explorerUrl).toContain(chainTx.txHash);
-      expect(chainTx.submittedAt).toEqual(expect.any(String));
+      expect(chainTx.status).toBe('NOT_SUBMITTED');
+      expect(chainTx.txHash).toBeNull();
+      expect(chainTx.explorerUrl).toBeNull();
+      expect(chainTx.submittedAt).toBeNull();
       expect(chainTx.confirmedAt).toBeNull();
       expect(chainTx.errorCode).toBeNull();
       expect(res.body.event.customerDisplayName).toBe('Wanjiku');
@@ -277,7 +277,10 @@ describe('Counter operations', () => {
       expect(event.status).toBe(200);
       expect(event.body.chainTx.status).toBe('CONFIRMED');
       expect(event.body.chainTx.confirmedAt).toEqual(expect.any(String));
-      expect(event.body.chainTx.txHash).toBe(res.body.event.chainTx.txHash);
+      expect(event.body.chainTx.txHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(event.body.chainTx.explorerUrl).toContain(
+        event.body.chainTx.txHash,
+      );
 
       const found = await lookup(
         ctx.http,
@@ -413,7 +416,7 @@ describe('Counter operations', () => {
       expect(res.status).toBe(201);
       expect(res.body.event.type).toBe('REDEEM');
       expect(res.body.event.pointsDelta).toBe(-3);
-      expect(res.body.event.chainTx.status).toBe('PENDING');
+      expect(res.body.event.chainTx.status).toBe('NOT_SUBMITTED');
       expect(res.body.membership.balance).toEqual({
         total: 0,
         pending: 0,
@@ -428,12 +431,18 @@ describe('Counter operations', () => {
       });
     });
 
-    it('only counts confirmed points and reports details on 409', async () => {
+    it('answers POINTS_CONFIRMING when only pending points would cover it', async () => {
       await earnVisits(3);
       const res = await redeem(ctx.http, merchant.token, member.membership.id);
+      expectResponseToMatchContract(res, 'POST', '/loyalty/redeem');
       expect(res.status).toBe(409);
-      expect(res.body.error.code).toBe(ERROR_CODES.INSUFFICIENT_POINTS);
-      expect(res.body.error.details).toEqual({ spendable: 0, required: 3 });
+      expect(res.body.error.code).toBe(ERROR_CODES.POINTS_CONFIRMING);
+      expect(res.body.error.details).toEqual({
+        spendable: 0,
+        pending: 3,
+        required: 3,
+        retryAfterSeconds: 60,
+      });
     });
 
     it('reports partial spendable points in the 409 details', async () => {
@@ -442,7 +451,12 @@ describe('Counter operations', () => {
       await earnVisits(1);
       const res = await redeem(ctx.http, merchant.token, member.membership.id);
       expect(res.status).toBe(409);
-      expect(res.body.error.details).toEqual({ spendable: 2, required: 3 });
+      expect(res.body.error.code).toBe(ERROR_CODES.POINTS_CONFIRMING);
+      expect(res.body.error.details).toMatchObject({
+        spendable: 2,
+        pending: 1,
+        required: 3,
+      });
     });
 
     it('rejects a second redeem once the points are used', async () => {
@@ -461,7 +475,11 @@ describe('Counter operations', () => {
       );
       expect(second.status).toBe(409);
       expect(second.body.error.code).toBe(ERROR_CODES.INSUFFICIENT_POINTS);
-      expect(second.body.error.details).toEqual({ spendable: 0, required: 3 });
+      expect(second.body.error.details).toEqual({
+        spendable: 0,
+        pending: 0,
+        required: 3,
+      });
     });
 
     it('replays the first key with 200 and no second deduction', async () => {

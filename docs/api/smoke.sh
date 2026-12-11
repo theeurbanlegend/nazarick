@@ -2,7 +2,7 @@
 # JiraniPoints smoke test: the demo flow as API calls. See docs/api/BUILDMAP.md §8.
 # Usage: PW=<test password> B=<base url> [WAIT_CONFIRM=0 for the Prism mock] bash docs/api/smoke.sh
 set -u
-B=${B:-http://localhost:3000/api/v1}
+B=${B:-http://localhost:8080/api/v1}
 PW=${PW:?set PW to any test password, 8+ characters}
 uuid() { python3 -c 'import uuid;print(uuid.uuid4())'; }
 
@@ -18,7 +18,7 @@ J=$(curl -s -X POST $B/public/campaigns/$CODE/join -H "Idempotency-Key: $(uuid)"
   -d '{"displayName":"Otieno","contact":{"type":"PHONE","value":"+2547'$(printf '%08d' $RANDOM$RANDOM | cut -c1-8)'"},"consent":true}')
 CT=$(echo $J | jq -r .customerToken); CC=$(echo $J | jq -r .customer.customerCode)
 
-# Staff: lookup → earn ×2 (queued) → redeem (flushes the batch) → wait → redeem → redeem again (must fail)
+# Staff: lookup → earn ×2 (queued) → redeem (express checkpoint) → wait → redeem → redeem again (must fail)
 MEM=$(curl -s "$B/customers/lookup?code=$CC" -H "Authorization: Bearer $T" | jq -r '.memberships[0].membership.id')
 redeem() { curl -s -X POST $B/loyalty/redeem -H "Authorization: Bearer $T" -H "Idempotency-Key: $(uuid)" \
   -H 'content-type: application/json' -d '{"membershipId":"'$MEM'"}'; }
@@ -28,7 +28,7 @@ for i in 1 2; do
   echo $E | jq -c '{balance: .membership.balance, chain: .event.chainTx.status}'   # expect NOT_SUBMITTED
 done
 
-# Decision (b) + batching: the earns are queued, so the first redeem flushes them and returns POINTS_CONFIRMING.
+# Decision (b) + checkpoints: the earns are queued, so the first redeem triggers an express checkpoint and returns POINTS_CONFIRMING.
 # Set WAIT_CONFIRM=0 against the Prism mock, which keeps no state.
 redeem | jq -r .error.code   # expect POINTS_CONFIRMING
 if [ "${WAIT_CONFIRM:-1}" = 1 ]; then
@@ -44,4 +44,5 @@ redeem | jq -r .error.code   # expect INSUFFICIENT_POINTS
 # Chain status and views
 curl -s $B/loyalty/events/$(echo $R | jq -r .event.id) -H "Authorization: Bearer $T" | jq -c .chainTx
 curl -s $B/customer/me -H "X-Customer-Token: $CT" | jq -c '.memberships[0].membership.progress'
+curl -s $B/customer/me/memberships/$MEM/proof -H "X-Customer-Token: $CT" | jq -c '{epoch: .checkpoint.epoch, verified}'   # expect verified: true
 curl -s $B/merchant/overview -H "Authorization: Bearer $T" | jq -c '{customerCount,pointsIssued,rewardsRedeemed,chain}'

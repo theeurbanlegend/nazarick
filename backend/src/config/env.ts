@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   BLOCKCHAIN_PROVIDER_ADAPTERS,
   CHAIN_ANCHOR_ADAPTERS,
+  CHECKPOINT,
 } from '../common/constants';
 import { Network } from '../common/types/enums';
 
@@ -9,6 +10,10 @@ const optionalString = z
   .string()
   .optional()
   .transform((v) => (v === '' ? undefined : v));
+
+// A blank line in .env means "use the default", not zero.
+const blankAsDefault = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((v) => (v === '' ? undefined : v), schema);
 
 export const envSchema = z.object({
   NODE_ENV: z.string().default('development'),
@@ -36,13 +41,19 @@ export const envSchema = z.object({
       BLOCKCHAIN_PROVIDER_ADAPTERS.DEMETER,
     ])
     .default(BLOCKCHAIN_PROVIDER_ADAPTERS.FAKE),
+  CHECKPOINT_WINDOW_MINUTES: blankAsDefault(
+    z.coerce.number().int().min(1).default(CHECKPOINT.WINDOW_MINUTES),
+  ),
+  EXPRESS_CHECKPOINTS_PER_MONTH: blankAsDefault(
+    z.coerce.number().int().min(0).default(CHECKPOINT.EXPRESS_PER_MONTH),
+  ),
   FAKE_CHAIN_FAIL_RATE: z.coerce.number().min(0).max(1).default(0),
   FAKE_CHAIN_FOUND_AFTER_MS: z.coerce.number().int().min(0).optional(),
-  PLATFORM_OWNER_SALT: optionalString,
   DEMETER_API_URL: optionalString,
   DEMETER_API_KEY: optionalString,
   DEMETER_SUBMIT_API_URL: optionalString,
   DEMETER_SUBMIT_API_KEY: optionalString,
+  ISSUER_MNEMONIC: optionalString,
 
   SEED_FIXTURE_PATH: optionalString,
 });
@@ -58,6 +69,17 @@ const refinedEnvSchema = envSchema.superRefine((env, ctx) => {
       path: ['DEMETER_API_KEY'],
       message: `set DEMETER_API_KEY or DEMETER_API_URL when BLOCKCHAIN_PROVIDER=${BLOCKCHAIN_PROVIDER_ADAPTERS.DEMETER}`,
     });
+  }
+  if (env.CHAIN_ANCHOR === CHAIN_ANCHOR_ADAPTERS.CARDANO) {
+    for (const key of ['ISSUER_MNEMONIC', 'DEMETER_API_KEY'] as const) {
+      if (!env[key]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: `set ${key} when CHAIN_ANCHOR=${CHAIN_ANCHOR_ADAPTERS.CARDANO}`,
+        });
+      }
+    }
   }
 });
 

@@ -1,0 +1,217 @@
+{
+  "params": {
+    "key_deposit": "2000000",
+    "coins_per_utxo_size": "4310",
+    "min_fee_a": 44,
+    "min_fee_b": 155381
+  },
+  "coreDeploy": {
+    "payerSpent_lovelace": "35307562",
+    "note": "harness deploy: 6 legacy stake regs (deposits) + 4 genesis txs (locked: registry origin 2 ADA, IssuanceCborHex template 15 ADA, multisig config 2 ADA, params 2 ADA) + fees. Scripts are attached inline per tx; the harness creates NO reference-script UTxOs.",
+    "stakeDeposits_lovelace": "12000000",
+    "scriptBytes": {
+      "programmableLogicBase": 602,
+      "programmableLogicGlobal": 441,
+      "transfer": 2077,
+      "thirdParty": 1856,
+      "issuanceLogic": 2247,
+      "registry": 2654,
+      "protocolParams": 2069,
+      "issuanceCborHexMint": 872,
+      "upgradeMultisig": 2838,
+      "alwaysFail": 138
+    },
+    "refScriptUtxos_estimate_lovelace": "78200640"
+  },
+  "coreHashes": {
+    "plb": "0a3fdce6ce23aaadf0c542574fcbfe1874b95374f8f3ffe98e178b96",
+    "plg": "8c60fdd2be3689303a5fee29dec860e5f5b895ebe6496d286d822caf",
+    "transfer": "f767f2efe8a5fe64b97856531d77fbc1d056e2af28f2821b447a2471",
+    "thirdParty": "11e3685bcd8102808c5df5cd59e12bd60c65d06606c89d89320e5685",
+    "issuanceLogic": "233934e13a32232497bf0bbe7aa0bc34b899450858771d104520dcaa",
+    "registryNodeCs": "9b08aee3ac2c909391abd4c7bef55a50aed2577f9430ec983d437a37",
+    "paramsPolicy": "ad1ec46530ce8972dbe1ac22d31a2145180b2a523db9a31062241962"
+  },
+  "moduleRegistration": {
+    "registryInsertTx": "3d7cdf9d4bd779e8f5e8350cf41ea7e6f47f52fcb13c5e34c0a00bfd9dc69c3d",
+    "registryInsertFee": "355655",
+    "registryInsert_totalSpent_lovelace": "2355655",
+    "registryInsert_note": "includes the new node's 2 ADA (covering node is re-emitted with its own 2 ADA)",
+    "stakeRegs_totalSpent_lovelace": "6501519",
+    "stakeDepositPerScript": "2000000",
+    "stakeDepositsForThree": "6000000"
+  },
+  "section3": {
+    "distinctCredentials": {
+      "minting_logic": "34ac7611b02a798c7decbadc961c126d9d4aec6fd701df92ff8fa2f2",
+      "transfer_logic": "d441227553a0f1a965fee7d60a0f724b368dd1bddbc208730fccebcf",
+      "third_party_logic": "f6e625ac1b36ae8494901e581321080030e0215fda950283bd5d697d"
+    },
+    "registryAccepted": "3d7cdf9d4bd779e8f5e8350cf41ea7e6f47f52fcb13c5e34c0a00bfd9dc69c3d"
+  },
+  "s1a": {
+    "mint": "b5c4d9532d3f81cdc08146be6e11f0c19de7d32f2a1687a64c6bcaff5667bcb6",
+    "burnAll": "c73f057c706c2b70427a09108638673fd0537825de1a3a7d9a2b6e39d7f40242",
+    "shellRef": "c73f057c706c2b70427a09108638673fd0537825de1a3a7d9a2b6e39d7f40242#0",
+    "shellAmount": [
+      {
+        "unit": "lovelace",
+        "policy_id": null,
+        "asset_name": "lovelace",
+        "quantity": "2000000"
+      }
+    ],
+    "shellLovelace": "2000000"
+  },
+  "s1b": {
+    "ok": false,
+    "error": "withdrawal: script evaluation failed: Reward[0] failed: Error evaluated script: 11e3685bcd8102808c5df5cd59e12bd60c65d06606c89d89320e5685 spent budget: { mem: 125709, steps: 51061453 }"
+  },
+  "s1c": {
+    "shell": "38943d16acd3fa0bfe26117db1a772f960697e40210d69322bfcd91dde3a73ab#0",
+    "shellLovelace": "2000000",
+    "attempts": {
+      "noPairedOutput": {
+        "ok": false,
+        "error": "withdrawal: script evaluation failed: Reward[0] failed: Error evaluated script: 11e3685bcd8102808c5df5cd59e12bd60c65d06606c89d89320e5685 spent budget: { mem: 79217, steps: 31870720 }"
+      },
+      "pairedLessLovelace_1_5ADA": {
+        "ok": false,
+        "error": "withdrawal: script evaluation failed: Reward[0] failed: Error evaluated script: 11e3685bcd8102808c5df5cd59e12bd60c65d06606c89d89320e5685 spent budget: { mem: 103655, steps: 42543704 }"
+      },
+      "pairedIdenticalNoOp": {
+        "ok": false,
+        "error": "withdrawal: script evaluation failed: Reward[0] failed: Error evaluated script: 11e3685bcd8102808c5df5cd59e12bd60c65d06606c89d89320e5685 spent budget: { mem: 112453, steps: 44486784 }"
+      }
+    }
+  },
+  "s2a": {
+    "earnA": "ad4a45c63c1b5753ac7f3c5df5f721b4fffdb209b9eedb608489f27b49c29dc1",
+    "indexerStillShowsOldPosition": true,
+    "earnB_fromIndexer": {
+      "ok": false,
+      "error": "submitTx rejected: HTTP 400: {\"status_code\":400,\"error\":\"400 BAD_REQUEST\",\"message\":\"{\\\"contents\\\":{\\\"contents\\\":{\\\"contents\\\":{\\\"era\\\":\\\"ShelleyBasedEraConway\\\",\\\"error\\\":[\\\"ConwayUtxowFailure (UtxoFailure (BadInputsUTxO (NonEmptySet (fromList [TxIn (TxId {unTxId = SafeHash \\\\\\\"5e508a880f8609ee285e7cf288b9c6ba950a12940e59ecf156de2607aded69cb\\\\\\\"}) (TxIx {unTxIx = 0})]))))\\\",\\\"ConwayUtxowFailure (UtxoFailure (ValueNotConservedUTxO Mismatch (RelEQ) {supplied: MaryValue (Coin 9993126950) (MultiAsset (fromList [(PolicyID {policyID = ScriptHash \\\\\\\"8b9bdb227c8bd626c25e9c01118ee2efe4143267c895cdfa3c69fe9f\\\\\\\"},fromList [(\\\\\\\"505453\\\\\\\",20)])])), expected: MaryValue (Coin 9995126950) (MultiAsset (fromList [(PolicyID {policyID = ScriptHash \\\\\\\"8b9bdb227c8bd626c25e9c01118ee2efe4143267c895cdfa3c69fe9f\\\\\\\"},fromList [(\\\\\\\"505453\\\\\\\",120)])]))}))\\\",\\\"ConwayUtxowFailure (UtxoFailure (UtxosFailure (C"
+    },
+    "earnB_chained": {
+      "ok": true,
+      "tx": "e20a6a5c8eb5f7431fcfabc67fe4ed5ae1c7b96fe7a20355da9535b7744987e8",
+      "submittedBeforeAConfirmed": true
+    },
+    "earnB_chained_finalQty": "130",
+    "earnA_pairedOutputIndex": 0
+  },
+  "s2b": {
+    "consolidateTx": "fa99da68fe5eb5118e69a60e8a7680ec0d3883a2dfb5ea9434c2cbdde28cf169",
+    "issuerUtxoCount": 1,
+    "oneUtxo_earnX": "02cf8e8e369cd71bd1d079a7e90fdaa1d0f1d942db0204373b328a68ab494bc9",
+    "oneUtxo_earnY": {
+      "ok": false,
+      "error": "submitTx rejected: HTTP 400: {\"status_code\":400,\"error\":\"400 BAD_REQUEST\",\"message\":\"{\\\"contents\\\":{\\\"contents\\\":{\\\"contents\\\":{\\\"era\\\":\\\"ShelleyBasedEraConway\\\",\\\"error\\\":[\\\"ConwayUtxowFailure (UtxoFailure (InsufficientCollateral (DeltaCoin (-29976239169)) (Coin 765753)))\\\",\\\"ConwayUtxowFailure (UtxoFailure (IncorrectTotalCollateralField (DeltaCoin (-29976239169)) (Coin 765753)))\\\",\\\"ConwayUtxowFailure (UtxoFailure NoCollateralInputs)\\\",\\\"ConwayUtxowFailure (UtxoFailure (BadInputsUTxO (NonEmptySet (fromList [TxIn (TxId {unTxId = SafeHash \\\\\\\"fa99da68fe5eb5118e69a60e8a7680ec0d3883a2dfb5ea9434c2cbdde28cf169\\\\\\\"}) (TxIx {unTxIx = 0})]))))\\\",\\\"ConwayUtxowFailure (UtxoFailure (ValueNotConservedUTxO Mismatch (RelEQ) {supplied: MaryValue (Coin 2000000) (MultiAsset (fromList [(PolicyID {policyID = ScriptHash \\\\\\\"8b9bdb227c8bd626c25e9c01118ee2efe4143267c895cdfa3c69fe9f\\\\\\\"},fromList [(\\\\\\\"505453"
+    },
+    "splitTx": "5bbb0dc149eea148d2aec4846c32164500456a50904c8635de184a3c0bd33348",
+    "issuerUtxoCountAfterSplit": 11,
+    "split_naive_earnX": {
+      "ok": true,
+      "tx": "d15d9e20b54c5cf7c49857e04cf67f10fcd4cf0b9e5849e446659756d1a586ab"
+    },
+    "split_naive_earnY": {
+      "ok": false,
+      "error": "submitTx rejected: HTTP 400: {\"status_code\":400,\"error\":\"400 BAD_REQUEST\",\"message\":\"{\\\"contents\\\":{\\\"contents\\\":{\\\"contents\\\":{\\\"era\\\":\\\"ShelleyBasedEraConway\\\",\\\"error\\\":[\\\"ConwayUtxowFailure (UtxoFailure (BadInputsUTxO (NonEmptySet (fromList [TxIn (TxId {unTxId = SafeHash \\\\\\\"5bbb0dc149eea148d2aec4846c32164500456a50904c8635de184a3c0bd33348\\\\\\\"}) (TxIx {unTxIx = 10})]))))\\\",\\\"ConwayUtxowFailure (UtxoFailure (ValueNotConservedUTxO Mismatch (RelEQ) {supplied: MaryValue (Coin 2000000) (MultiAsset (fromList [(PolicyID {policyID = ScriptHash \\\\\\\"8b9bdb227c8bd626c25e9c01118ee2efe4143267c895cdfa3c69fe9f\\\\\\\"},fromList [(\\\\\\\"505453\\\\\\\",105)])])), expected: MaryValue (Coin 29878300363) (MultiAsset (fromList [(PolicyID {policyID = ScriptHash \\\\\\\"8b9bdb227c8bd626c25e9c01118ee2efe4143267c895cdfa3c69fe9f\\\\\\\"},fromList [(\\\\\\\"505453\\\\\\\",105)])]))}))\\\",\\\"ConwayUtxowFailure (UtxoFailure (UtxosFailure (C"
+    },
+    "split_partitioned": {
+      "ok": true,
+      "txs": [
+        "4060e6a497cbae92f59232a03e36a9bb15dbc879aee6643f9fe546787dc7eab0",
+        "6783b4c41c2806fa062282577f5ee4ff2596b7eda4496381a67569e26ddaa35d"
+      ]
+    },
+    "sequential": {
+      "n": 10,
+      "seconds": 21.4,
+      "txPerMinute": 28,
+      "txs": [
+        "814fb5eeec1f69df1a54f82d00e7bf12c0d74293f0cff113efe01767ce39403d",
+        "67023fb58f82bdd662cef0b96047a8b9815f275aef841ad267b15048fabf8ae2",
+        "2391e7b13465f32998597cc5e4f1007def5edad0b0fb1c6195cf66b9c9f56b85",
+        "d5d10123925d2a124b23afb17106f2d7e4c51da58ec78329299fd834e21b6675",
+        "cf96241ae583427c3e88ba82d2cccf20807cfcd53c362b4175f7f1467e403797",
+        "c032677cf43bc96d637eb3d6a36f588fd97447b864a9ad52e421121590a725bb",
+        "fef7b5db05060cd33611a3cdf94f4f539521d92ee39116f83a9906d719d66a40",
+        "417060c268d2e2556bc7a2f0678db45fd59bd83d3bf90d44a1dc903ba41c7e44",
+        "1ee13968fbadaf2c8a3f9fe3650f619e5fc641e2404275c7fe5677f4991bfd1c",
+        "62c97c66cedf069987a96b25a695fc7d9ba645673c55c48eb9b957b732ceb981"
+      ]
+    }
+  },
+  "s4": {
+    "settingsLaunchTx": "c0ea9d6c34c901cb1d166db04fe0d0e007985ace0826d2bc409559f45c6922be",
+    "settingsPolicy": "ecb1881cdeb38464ee28243d17c258eb7408b1111eaec2c6cabf1b5c",
+    "settingsAddress": "addr_test1wrktrzqum6ecge8w9qjr697ztr4hgz93zy02askxe2l3khqxsh9h8",
+    "settingsLogicHash": "3ae3b81daa050580f98f0af1b256637fca94522a173116db3d2ad3c9",
+    "settingsLogicBytes": 937,
+    "registerViaPublish_spent": "2217331",
+    "registryInsertTx": "acf1f5f5f87c423a0f857fc3817761a624b4f0e595465d721c64ad5b3e103f80",
+    "cipPolicy": "047897d3012157b87f4787984a32ad5d02bfd4a7d4354533317d1da5",
+    "t1": {
+      "ok": true,
+      "tx": "e7180ed33db5629f06096eda948eb8b780d30862df45ac49deb6eeec047446d9",
+      "fee": "404013",
+      "nativeT1MedianFee": "350222",
+      "extraFee": "53791"
+    },
+    "t1_otherKey": {
+      "ok": false,
+      "error": "withdrawal: script evaluation failed: Reward[1] failed: Error evaluated script: 3ae3b81daa050580f98f0af1b256637fca94522a173116db3d2ad3c9 spent budget: { mem: 128784, steps: 47672857 }"
+    },
+    "rotation": {
+      "proposeTx": "039f5d243253ae5f506a177840b5a3609e02af695edd1ee3b89633561b0ceebb",
+      "applyTx": "877147975d8420ac1897ba64aa1857515ad5f106f4a1a034fd6ac7092b27f8b5",
+      "newIssuer": "0a3dd5e123357c4bde75b37c9fd1255618f69b371b7acbd891ce4970",
+      "mintByNewKey": {
+        "ok": true,
+        "tx": "6c63eff46164141e62289b58d1db59b978787d1110ccf2672caa91550615b47e"
+      },
+      "mintByOldKey": {
+        "ok": false,
+        "error": "withdrawal: script evaluation failed: Reward[1] failed: Error evaluated script: 3ae3b81daa050580f98f0af1b256637fca94522a173116db3d2ad3c9 spent budget: { mem: 101469, steps: 36836445 }"
+      }
+    }
+  },
+  "s5": {
+    "feeSamples": {
+      "T1": [
+        "350310",
+        "350222",
+        "350046",
+        "350046",
+        "350046",
+        "350046"
+      ],
+      "T2": [
+        "510326",
+        "510326",
+        "510326",
+        "510326",
+        "510326"
+      ],
+      "T3": [
+        "507186",
+        "510326",
+        "510326"
+      ]
+    },
+    "medianFee": {
+      "T1": "350046",
+      "T2": "510326",
+      "T3": "510326"
+    },
+    "minAdaProbe": {
+      "tx": "9dc01021ab0f0ebc43cb991c641d7724c12ddc291dfa15827e704f468d50a403",
+      "builderChosenLovelace": "1198180"
+    },
+    "oneAdaPosition": {
+      "ok": false,
+      "error": "output: the output holds 1000000 lovelace, less than the 1198180 it needs"
+    }
+  }
+}

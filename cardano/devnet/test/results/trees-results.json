@@ -1,0 +1,89 @@
+{
+  "lib": "@aiken-lang/merkle-patricia-forestry@1.3.1",
+  "emptyRoot": {
+    "jsTrieHash": "null",
+    "isEmpty": true
+  },
+  "main": {
+    "memberships": 10000,
+    "shops": 100,
+    "stateBuildMs": 4431,
+    "eventsBuildMs": 7310,
+    "stateRoot": "a7cc585ed6477d9c481d164236130e7dd89e0711580307bb30f331a53f53146e",
+    "eventsRoot": "f73539f32b9714a50729098f57e70d62bcfb1fb1182039b777ff4128dca45731",
+    "shuffledSameRoot": true,
+    "eventsShuffledSameRoot": true,
+    "proofBytesCbor": {
+      "samples": 200,
+      "min": 466,
+      "median": 605,
+      "max": 779
+    },
+    "sampleProofBreakdown": {
+      "shopLevel": 353,
+      "topLevel": 280
+    },
+    "proofsVerified": true,
+    "wrongBalanceRejected": true,
+    "sample": {
+      "membershipKey": "02cfdd4e9c066c34f68aa95afa92a6c48ae35d5d8f997bf406647cd148a49970",
+      "balance": 1,
+      "shopKey": "c73e16ef2bd3bfe1a7d50bd709e88421bd2cbd158ad4eb5446483c22340d2d7a",
+      "proofShop": [
+        {
+          "type": "branch",
+          "skip": 0,
+          "neighbors": "5f546a637ea1470e10e867b764607bbe667500debf629c1295fefaab0d26a307c6c834c9cacd16c7dacc9f42f2797d79f2e3263b9c937085322783338678bac2b1640dfc79ea131c96eb825b61a83ee02415c3ff74c6c77b9c3dba3907b7b6df16caeb3f1c1888052cbed65eb5609fff9cf013ceec0204ae163c34abdc15d86c"
+        },
+        {
+          "type": "branch",
+          "skip": 0,
+          "neighbors": "f4d21013e5e8b8e3caed21efba7de31351cf487c17a1e4c269fa43278727c2895b3804389d7516e61a050d9b87dbf7b3a804453ffc8a37e5a6b7c8d43f0e7896004adf7ca1ee0a6eabbf0bc64edb37895176486d3ff3e42bea3619a0e9f3bd0a216761776ae068827c91895dcb44e3eb65c6274713215e09a63f5f88aba39073"
+        },
+        {
+          "type": "leaf",
+          "skip": 0,
+          "neighbor": {
+            "key": "ccd162cc756295fa660eeee360d1ceac3009bc3ff3e76b8f573940ad05db9164",
+            "value": "66c766e03f4069562069cb4bde65836802bbb363f52291ad3a983344ff3f102e"
+          }
+        }
+      ],
+      "proofTop": [
+        {
+          "type": "branch",
+          "skip": 0,
+          "neighbors": "dc6b7e900ca17161f18bb73cbe033f1697a161e11b6cba74dba6034934f8d64f0ea6d4dba3a2079860ebb34ad61953933bccb06e03ec1e82f6e4f8405c4593186904db920504cab0a727735276f30476e49fe628929cb17d9fb854b67cf668a1cde939317fd6152adaa45e6920807ff0c3e0285133d944562958be8a5755574b"
+        },
+        {
+          "type": "branch",
+          "skip": 0,
+          "neighbors": "f97d5790eac3eef521897c3dca5eb0980c8cf52ccf4c621d8270563fc14381f5b5b9513bc6e02918f887e00ddff08962af793e9109c9c19b523aaba4f8688b96fa86b898e6133f8d0b24014a9d167e39d5b50e266fe0fe2f780ec33dc30a82280000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ]
+    }
+  },
+  "sized": {
+    "10": {
+      "shops": 1,
+      "stateBuildMs": 3,
+      "stateRoot": "a319a06877464973a0d53029739879c1e6bc8bf9911be088a7835515773bde03",
+      "eventsRoot": "67553faaf8fbeef8ee319cca7776d3e4c72c16ad0205fcfbbaade1cafc42f60b",
+      "sampleProofBytes": 143
+    },
+    "1000": {
+      "shops": 10,
+      "stateBuildMs": 439,
+      "stateRoot": "6e58b4f4db60a6268d1a89209dd5be962ed00627dc8c3fca9ea15ddee4866f77",
+      "eventsRoot": "73030f07642c4f8b4abb9f46a0da5698c3ba81b44789d8ed0f9f521ad27013c0",
+      "sampleProofBytes": 421
+    },
+    "100000": {
+      "shops": 1000,
+      "stateBuildMs": 44270,
+      "stateRoot": "55952f49e6e94b5fda24916db1c4e089d1be4c101cd48ee55e8a662096917148",
+      "eventsRoot": "c1b239b649a13f8fbdd7434ac255d4ae200345337050e18609b0f5496f943c18",
+      "sampleProofBytes": 772
+    }
+  }
+}

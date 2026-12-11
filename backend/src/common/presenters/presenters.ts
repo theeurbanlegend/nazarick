@@ -4,6 +4,7 @@ import {
   Business,
   Campaign,
   ChainTransaction,
+  Checkpoint,
   Customer,
   LoyaltyEvent,
   Membership,
@@ -169,6 +170,19 @@ export function presentChainTx(tx: ChainTransaction): Api.ChainTx {
     submittedAt: isoOrNull(tx.submittedAt),
     confirmedAt: isoOrNull(tx.confirmedAt),
     errorCode: tx.errorCode,
+  };
+}
+
+// Only confirmed checkpoints are presented, so the hash and date are set.
+export function presentCheckpoint(cp: Checkpoint): Api.Checkpoint {
+  const explorerBase = EXPLORER_TX_URLS[cp.network] ?? null;
+  return {
+    epoch: cp.epoch,
+    txHash: cp.txHash!,
+    explorerUrl: explorerBase ? `${explorerBase}${cp.txHash}` : null,
+    stateRoot: cp.stateRoot,
+    eventsRoot: cp.eventsRoot,
+    confirmedAt: iso(cp.confirmedAt!),
   };
 }
 

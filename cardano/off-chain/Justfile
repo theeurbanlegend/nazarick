@@ -51,6 +51,16 @@ unpause: _install
 create token lovelace: _install
     npx tsx src/cli.ts create {{token}} {{lovelace}}
 
+# Deploy the checkpoint ledger: the issuer's Settings, the init and the
+# reference script, recorded in deployments/ledger.<network>.json. Resumes a
+# deploy that stopped part-way. <delay> is the Settings apply delay in ms.
+ledger-deploy delay="0": _install
+    npx tsx src/cli.ts ledger-deploy {{delay}}
+
+# Print the deployed ledger's current on-chain header.
+ledger-status: _install
+    npx tsx src/cli.ts ledger-status
+
 # Redeem the gift card produced by the create transaction <txhash>. Fails while
 # the protocol is paused.
 redeem txhash: _install

@@ -1,15 +1,25 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { config as loadDotenv } from "dotenv";
 import {
   BlockfrostProvider,
+  CachedFetcher,
   customNetwork,
+  deserializeAddress,
   MeshWallet,
   type NetworkInput,
   YaciProvider,
 } from "@meshsdk/core";
 
 import { GiftCardContract } from "./contract.js";
+import {
+  type LedgerDeployment,
+  LedgerCheckpoints,
+  StateMismatchError,
+} from "./ledger-chain.js";
+import { type CheckpointHeader, genesisHeader } from "./ledger-header.js";
 import { chainTime, ProtocolSettings, type SettingsDeployment } from "./settings.js";
 
 // Node-only helpers: reading configuration from the environment, persisting the
@@ -177,6 +187,36 @@ export function saveDeployment(
 }
 
 /**
+ * A ledger's deployment record: the issuer's Settings, the ledger itself, and
+ * the transactions that made them. Public chain data only, so it is safe to
+ * commit; it is saved after each deploy step, so a failed deploy resumes.
+ */
+export type LedgerDeploymentRecord = {
+  network: string;
+  settings: SettingsDeployment;
+  ledger?: LedgerDeployment;
+  policyId?: string;
+  scriptAddress?: string;
+  txs: { settings: string; init?: string; referenceScript?: string };
+};
+
+/** Where a network's ledger deployment is recorded. A devnet's is not kept. */
+export function ledgerDeploymentFile(env: GiftCardEnv): string {
+  const name = env.provider.kind === "yaci" ? "devnet" : env.network;
+  return `deployments/ledger.${name}.json`;
+}
+
+export function loadLedgerDeployment(path: string): LedgerDeploymentRecord | null {
+  if (!existsSync(path)) return null;
+  return JSON.parse(readFileSync(path, "utf-8")) as LedgerDeploymentRecord;
+}
+
+export function saveLedgerDeployment(record: LedgerDeploymentRecord, path: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`);
+}
+
+/**
  * Wire up a provider (Yaci devnet or Demeter, per the environment) and a
  * mnemonic-backed MeshWallet. The wallet is initialized and ready to use.
  */
@@ -296,4 +336,84 @@ export async function topupOnDevnet(
     return true;
   }
   return false;
+}
+
+/** The committed deployment record of a public network's ledger, or null. */
+export function packagedLedgerDeployment(network: Network): LedgerDeploymentRecord | null {
+  const path = fileURLToPath(new URL(`../deployments/ledger.${network}.json`, import.meta.url));
+  return loadLedgerDeployment(path);
+}
+
+/** How long a build waits for the indexer to show a checkpoint that just landed. */
+const STATE_LAG_TIMEOUT_MS = 60_000;
+const STATE_LAG_POLL_MS = 5_000;
+
+export type LedgerSigner = {
+  issuerAddress: string;
+  genesisHeader(): CheckpointHeader;
+  /** The header in the live state UTxO, and the transaction that made it. */
+  chainHead(): Promise<{ header: CheckpointHeader; txHash: string }>;
+  /** Builds and signs (does not submit) the transaction that posts `header`. */
+  buildCheckpointTx(header: CheckpointHeader): Promise<{ txCbor: string; txHash: string }>;
+};
+
+/**
+ * The issuer's side of a deployed ledger on a public network, for a backend
+ * that submits through its own provider. Reads the chain through Demeter.
+ */
+export async function createLedgerSigner(config: {
+  network: Network;
+  demeterApiKey: string;
+  mnemonic: string[];
+}): Promise<LedgerSigner> {
+  const record = packagedLedgerDeployment(config.network);
+  const deployment = record?.ledger;
+  if (record === null || !deployment?.referenceScript) {
+    throw new Error(`No ledger is deployed on ${config.network}: run ledger-deploy first`);
+  }
+  const provider = createProvider({
+    kind: "blockfrost",
+    url: demeterUrl(config.network, config.demeterApiKey),
+  });
+  const wallet = new MeshWallet({
+    networkId: NETWORK_IDS[config.network],
+    fetcher: provider,
+    submitter: provider,
+    key: { type: "mnemonic", words: config.mnemonic },
+  });
+  await wallet.init();
+  const issuerAddress = await wallet.getChangeAddress();
+  if (deserializeAddress(issuerAddress).pubKeyHash !== record.settings.authKeyHash) {
+    throw new Error("The mnemonic is not the issuer key named in the deployed Settings");
+  }
+  const ledger = new LedgerCheckpoints({ provider, network: config.network, wallet, deployment });
+
+  return {
+    issuerAddress,
+    genesisHeader: () => genesisHeader(deployment.genesisPostedAt),
+    async chainHead() {
+      CachedFetcher.wrap(provider).clearVolatile();
+      const { utxo, header } = await ledger.readState();
+      return { header, txHash: utxo.input.txHash };
+    },
+    async buildCheckpointTx(header) {
+      const deadline = Date.now() + STATE_LAG_TIMEOUT_MS;
+      for (;;) {
+        // The backend submits elsewhere, so the cached state UTxO and wallet
+        // UTxOs may already be spent.
+        CachedFetcher.wrap(provider).clearVolatile();
+        try {
+          const built = await ledger.buildCheckpointTx(header);
+          await built.sign();
+          if (!built.signedTx) throw new Error("The issuer wallet did not sign the checkpoint");
+          return { txCbor: built.signedTx, txHash: built.txHash };
+        } catch (error) {
+          const behind =
+            error instanceof StateMismatchError && error.onChain.epoch === header.epoch - 2;
+          if (!behind || Date.now() > deadline) throw error;
+          await wait(STATE_LAG_POLL_MS);
+        }
+      }
+    },
+  };
 }

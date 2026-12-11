@@ -119,6 +119,20 @@ describe('DemeterBlockchainProvider', () => {
     });
   });
 
+  it('reads the inline datums of a transaction, and null for an unknown one', async () => {
+    const { provider } = providerWith({
+      [`/txs/${TX_HASH}/utxos`]: () =>
+        jsonResponse(200, {
+          outputs: [{ inline_datum: null }, { inline_datum: 'd8799fff' }],
+        }),
+      [`/txs/${'cd'.repeat(32)}/utxos`]: () => jsonResponse(404, {}),
+    });
+    await expect(provider.getInlineDatums(TX_HASH)).resolves.toEqual([
+      'd8799fff',
+    ]);
+    await expect(provider.getInlineDatums('cd'.repeat(32))).resolves.toBeNull();
+  });
+
   it('counts confirmations from the tip and caches the tip briefly', async () => {
     let now = 0;
     let tipCalls = 0;

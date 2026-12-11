@@ -55,14 +55,16 @@ export class MerchantService {
       [businessId, scope],
     );
 
-    // "Issued" excludes earns whose anchoring FAILED: those points were never credited.
+    // "Issued" excludes earns that FAILED before failed checkpoints requeued
+    // their events. "Failed" counts events waiting again after a failed
+    // checkpoint; "pending" counts the rest in flight, so the two don't overlap.
     const [row]: OverviewRow[] = await this.memberships.query(
       `SELECT
          COALESCE(SUM(CASE WHEN e.type = $3 AND ct.status <> $5 THEN e.points_delta ELSE 0 END), 0) AS points_issued,
          COALESCE(SUM(CASE WHEN e.type = $4 THEN -e.points_delta ELSE 0 END), 0) AS points_redeemed,
          COUNT(*) FILTER (WHERE e.type = $4) AS rewards_redeemed,
-         COUNT(*) FILTER (WHERE ct.status IN ($6, $7)) AS chain_pending,
-         COUNT(*) FILTER (WHERE ct.status = $5) AS chain_failed,
+         COUNT(*) FILTER (WHERE ct.status IN ($6, $7) AND ct.error_code IS NULL) AS chain_pending,
+         COUNT(*) FILTER (WHERE ct.status = $5 OR (ct.status IN ($6, $7) AND ct.error_code IS NOT NULL)) AS chain_failed,
          COUNT(*) FILTER (WHERE ct.status = $8) AS chain_confirmed
        FROM loyalty_events e
        JOIN chain_transactions ct ON ct.loyalty_event_id = e.id

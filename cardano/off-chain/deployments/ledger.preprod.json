@@ -1,0 +1,34 @@
+{
+  "network": "preprod",
+  "settings": {
+    "seedUtxo": {
+      "txHash": "b76922b7068865edf02fcb05535b52014504a6ece5a24e2c8d2f7ec9faf49a7a",
+      "outputIndex": 0
+    },
+    "authKeyHash": "d691928e0b163f3f0a67d1a01a6bc90e3bc86db4b6f3b37022320fd1",
+    "applyDelay": 0
+  },
+  "txs": {
+    "settings": "832f67e44e66649c569cb01a66f820b3a3d0bcae65bd912c3c4ec642322ef21f",
+    "init": "1fa02a965d6efab43a87ac144e4ef54ba36eeb53bd5b46eeeb1ca0d3e15124b3",
+    "referenceScript": "e4601f496483db7c68e3b81a4561d27fa72ed49f63ce3828979959041bc1b8bb"
+  },
+  "ledger": {
+    "seedUtxo": {
+      "txHash": "832f67e44e66649c569cb01a66f820b3a3d0bcae65bd912c3c4ec642322ef21f",
+      "outputIndex": 1
+    },
+    "settings": {
+      "policyId": "eb7164cbdb178213c3229ccb64b94b82ec1ef75098613a80583d2a43",
+      "tokenName": "73657474696e6773",
+      "address": "addr_test1wr4hzextmvtcyy7ry2wvke9efwpwc8hh2zvxzw5qtq7j5sc56aehw"
+    },
+    "genesisPostedAt": 1797016604000,
+    "referenceScript": {
+      "txHash": "e4601f496483db7c68e3b81a4561d27fa72ed49f63ce3828979959041bc1b8bb",
+      "outputIndex": 0
+    }
+  },
+  "policyId": "be4307700ccbcaa7ed2191e9b59c253a2c220eb256bb902a52e13607",
+  "scriptAddress": "addr_test1wzlyxpmspn9u4fldyxg7ndvuy5azcgswkftthyp22tsnvpczhjzq5"
+}

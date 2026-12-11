@@ -80,6 +80,55 @@ just -f cardano/off-chain/Justfile redeem <create-tx-hash>
 
 `cardano/on-chain/lib/protocol_settings.ak` (reading Settings as a reference input) and `cardano/off-chain/src/settings.ts` (deploying and updating it) are the pattern for any validator that reads platform parameters from Settings. The library is pre-release and not audited: its behavior and script hashes may change between v0.x versions.
 
+## Ledger checkpoints
+
+The loyalty ledger is committed on-chain as a chain of checkpoints: one state UTxO, marked by the `jp-state` thread token, holds the latest `CheckpointHeader`, made up of:
+- epoch;
+- the previous header's hash;
+- the balance tree root (a Merkle Patricia Forestry root);
+- the events root;
+- the attestations root;
+- `posted_at`.
+
+The `checkpoint` validator (`cardano/on-chain/validators/checkpoint.ak`) lets only the issuer key named in the Settings UTxO advance it, one epoch at a time. The roots are the only data that goes on-chain. A customer checks their balance with a two-level membership proof (shop → membership) against the state root. The design is specified in [`cardano/spec/ledger-checkpoints.md`](cardano/spec/ledger-checkpoints.md).
+
+```bash
+just -f cardano/off-chain/Justfile ledger-deploy   # issuer Settings, init, reference script
+just -f cardano/off-chain/Justfile ledger-status   # the current on-chain header
+```
+
+### Deployed on preprod
+
+Recorded in [`cardano/off-chain/deployments/ledger.preprod.json`](cardano/off-chain/deployments/ledger.preprod.json).
+
+| | |
+|---|---|
+| Thread-token policy ID = validator script hash | `be4307700ccbcaa7ed2191e9b59c253a2c220eb256bb902a52e13607` (asset name `6a702d7374617465`, "jp-state") |
+| Validator (state) address | `addr_test1wzlyxpmspn9u4fldyxg7ndvuy5azcgswkftthyp22tsnvpczhjzq5` |
+| Settings UTxO | `832f67e44e66649c569cb01a66f820b3a3d0bcae65bd912c3c4ec642322ef21f#0` at `addr_test1wr4hzextmvtcyy7ry2wvke9efwpwc8hh2zvxzw5qtq7j5sc56aehw` |
+| Settings NFT | policy `eb7164cbdb178213c3229ccb64b94b82ec1ef75098613a80583d2a43`, asset name `73657474696e6773` ("settings") |
+| Issuer key hash (Settings `current`) | `d691928e0b163f3f0a67d1a01a6bc90e3bc86db4b6f3b37022320fd1` |
+| Genesis (init) transaction | `1fa02a965d6efab43a87ac144e4ef54ba36eeb53bd5b46eeeb1ca0d3e15124b3` |
+| Reference script | `e4601f496483db7c68e3b81a4561d27fa72ed49f63ce3828979959041bc1b8bb#0`, at the issuer's address |
+
+### Limitations
+
+- **Full tree rebuild per checkpoint.** The backend rebuilds the whole balance tree from the database for every checkpoint, and keeps only the latest confirmed checkpoint's trees in memory to serve proofs. The build time grows with the number of memberships. Keeping a snapshot per checkpoint is the planned fix ([spec §4.3](cardano/spec/ledger-checkpoints.md)).
+- **Express requests are held in memory.** When a redemption asks for an express checkpoint while another is in flight, the request waits in the backend process. A restart drops it: those points then confirm at the next scheduled checkpoint (at most `CHECKPOINT_WINDOW_MINUTES` later), or at once if the customer tries to redeem again.
+- **One backend instance per ledger.** The checkpoint queue is in-process, so two instances writing to the same ledger would race for the state UTxO; the losing one holds with `LEDGER_DIVERGED`.
+- **No proof after adopting a ledger.** A new or restored database can take over an existing ledger ([spec §4.4](cardano/spec/ledger-checkpoints.md)), but balances from before come back only from a database backup, and no proof is served until the instance posts its own first checkpoint.
+
+### Libraries: what was used, what is new
+
+- **[contracts-library](https://github.com/input-output-hk/contracts-library)** (IOG, beta). *Used:* the **Settings** validator, precompiled in `@contracts-library/meshjs`. It holds the issuer key hash that the checkpoint validator trusts, and the validator reads it as a reference input with `contracts_library/settings/utils`, found by its NFT. Rotating the issuer is a Settings propose and apply, so the checkpoint validator never needs redeploying.
+- **[aiken-lang/merkle-patricia-forestry](https://github.com/aiken-lang/merkle-patricia-forestry)**. *Used:* the npm package `@aiken-lang/merkle-patricia-forestry` builds the balance and events trees and their proofs off-chain (`cardano/off-chain/src/ledger-trees.ts`). The validator only stores roots; an on-chain proof check with the Aiken library is not built yet.
+- **New in this repository:**
+  - the `checkpoint` validator and its thread-token policy;
+  - the header encoding (Plutus-canonical CBOR and its hash link);
+  - the two-level tree layout and proof format;
+  - the transaction builders (`cardano/off-chain/src/ledger-chain.ts`);
+  - the devnet end-to-end test (`cardano/off-chain/src/ledger.integration.test.ts`).
+
 ## Devnet: Yaci DevKit
 
 The `cardano/devnet/` directory runs a local throwaway chain via Yaci DevKit. `just -f cardano/Justfile test-integration` spins it up, runs an integration smoke test, and tears it down; `just -f cardano/devnet/Justfile dev` starts a persistent devnet that off-chain components connect to automatically (via `cardano/.env`).

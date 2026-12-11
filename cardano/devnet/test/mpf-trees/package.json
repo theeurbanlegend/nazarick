@@ -1,0 +1,13 @@
+{
+  "name": "mpf-trees",
+  "private": true,
+  "description": "Preflight measurement: two-level Merkle Patricia Forestry state tree build time and proof sizes (cardano/spec/ledger-checkpoints.md §4).",
+  "type": "module",
+  "scripts": {
+    "measure": "node trees.mjs"
+  },
+  "dependencies": {
+    "@aiken-lang/merkle-patricia-forestry": "^1.3.1",
+    "blakejs": "^1.2.1"
+  }
+}

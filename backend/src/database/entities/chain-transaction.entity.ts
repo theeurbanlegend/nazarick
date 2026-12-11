@@ -4,13 +4,16 @@ import {
   Entity,
   Index,
   JoinColumn,
+  ManyToOne,
   OneToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
 import { ChainStatus, Network } from '../../common/types/enums';
+import { Checkpoint } from './checkpoint.entity';
 import { LoyaltyEvent } from './loyalty-event.entity';
 
+/** One event's view of its chain status: it mirrors the checkpoint that records the event. */
 @Entity('chain_transactions')
 export class ChainTransaction {
   @PrimaryGeneratedColumn('uuid')
@@ -24,6 +27,17 @@ export class ChainTransaction {
   })
   @JoinColumn({ name: 'loyalty_event_id' })
   loyaltyEvent?: LoyaltyEvent;
+
+  /** Null while the event waits for the next checkpoint. */
+  @Column({ type: 'uuid', nullable: true })
+  @Index()
+  checkpointId!: string | null;
+
+  @ManyToOne(() => Checkpoint, (cp) => cp.chainTransactions, {
+    onDelete: 'SET NULL',
+  })
+  @JoinColumn({ name: 'checkpoint_id' })
+  checkpoint?: Checkpoint;
 
   @Column({ type: 'enum', enum: Network, enumName: 'network' })
   network!: Network;
@@ -48,18 +62,6 @@ export class ChainTransaction {
 
   @Column({ type: 'varchar', length: 64, nullable: true })
   errorCode!: string | null;
-
-  @Column({ type: 'text', nullable: true })
-  txCbor!: string | null;
-
-  @Column({ type: 'varchar', length: 64, nullable: true })
-  builtTxHash!: string | null;
-
-  @Column({ type: 'int', default: 0 })
-  submitAttempts!: number;
-
-  @Column({ type: 'timestamptz', nullable: true })
-  lastAttemptAt!: Date | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;

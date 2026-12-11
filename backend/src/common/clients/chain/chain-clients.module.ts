@@ -7,7 +7,9 @@ import {
   FAKE_CHAIN,
 } from '../../constants';
 import { AppConfig } from '../../../config/app-config.service';
+import { Network } from '../../types/enums';
 import { BlockchainProvider } from './blockchain-provider.interface';
+import { CardanoChainAnchor } from './cardano-chain.anchor';
 import { ChainAnchor } from './chain-anchor.interface';
 import { DemeterBlockchainProvider } from './demeter-blockchain.provider';
 import { FakeBlockchainProvider } from './fake-blockchain.provider';
@@ -19,6 +21,19 @@ export function createChainAnchor(config: ChainConfig): ChainAnchor {
   switch (config.get('CHAIN_ANCHOR')) {
     case CHAIN_ANCHOR_ADAPTERS.FAKE:
       return new FakeChainAnchor();
+    case CHAIN_ANCHOR_ADAPTERS.CARDANO: {
+      const network = config.get('CARDANO_NETWORK');
+      if (network === Network.DEVNET) {
+        throw new Error(
+          'CHAIN_ANCHOR=cardano needs a public network with a deployed ledger',
+        );
+      }
+      return new CardanoChainAnchor({
+        network,
+        demeterApiKey: config.get('DEMETER_API_KEY')!,
+        issuerMnemonic: config.get('ISSUER_MNEMONIC')!,
+      });
+    }
     default:
       throw new Error(
         `CHAIN_ANCHOR=${config.get('CHAIN_ANCHOR')} is not available in this build`,

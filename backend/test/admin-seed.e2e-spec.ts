@@ -3,8 +3,8 @@ import {
   ERROR_CODES,
   PAGINATION,
 } from '../src/common/constants';
-import { ChainConfirmationJob } from '../src/modules/chain/chain-confirmation.job';
 import { API, createTestApp } from './support/app';
+import { checkpointAndConfirm } from './support/checkpoints';
 import { resetDatabase } from './support/db';
 import {
   bearer,
@@ -374,7 +374,7 @@ describe('Admin and dev seed', () => {
       expect(before.body.chain.pending).toBeGreaterThanOrEqual(1);
       expect(before.body.recentEvents.length).toBeGreaterThan(0);
 
-      await ctx.app.get(ChainConfirmationJob).runOnce();
+      await checkpointAndConfirm(ctx.app);
       const after = await ctx.http
         .get(`${API}/merchant/overview`)
         .set(bearer(token));

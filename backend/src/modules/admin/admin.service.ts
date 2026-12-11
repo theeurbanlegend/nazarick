@@ -9,7 +9,7 @@ import {
   presentBusiness,
   presentEvent,
 } from '../../common/presenters/presenters';
-import { ChainStatus, MerchantStatus } from '../../common/types/enums';
+import { MerchantStatus } from '../../common/types/enums';
 import { decodeCursor, encodeCursor, isUuid } from '../../common/util/cursor';
 import { Business } from '../../database/entities';
 import {
@@ -76,7 +76,7 @@ export class AdminService {
     cursor?: string,
   ): Promise<Page<LoyaltyEvent>> {
     const { items, nextCursor } = await this.ledger.findEvents(
-      { chainStatus: ChainStatus.FAILED },
+      { chainFailed: true },
       limit,
       cursor,
     );

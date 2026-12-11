@@ -207,3 +207,21 @@ export interface Health {
   chainProvider: 'UP' | 'DOWN';
   version: string;
 }
+
+export interface Checkpoint {
+  epoch: number;
+  txHash: string;
+  explorerUrl: string | null;
+  stateRoot: string;
+  eventsRoot: string;
+  confirmedAt: string;
+}
+
+export interface BalanceProof {
+  membershipId: string;
+  checkpoint: Checkpoint;
+  shopRoot: string;
+  shop: { key: string; proof: object[] };
+  membership: { key: string; value: { balance: number }; proof: object[] };
+  verified: boolean;
+}

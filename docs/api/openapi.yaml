@@ -378,8 +378,10 @@ paths:
         checkpoint is submitted the status becomes PENDING with `txHash` set
         (the checkpoint transaction), then CONFIRMED. The new points count in
         `balance.pending` until the transaction is CONFIRMED, then move to
-        `balance.spendable` (decision b). If the transaction ends FAILED, the
-        points are never credited. Poll the event to follow it.
+        `balance.spendable` (decision b). If a checkpoint fails, its events
+        are queued again for the next one (NOT_SUBMITTED with `errorCode`
+        set), so the points stay pending rather than being lost. Poll the
+        event to follow it.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -590,7 +592,7 @@ paths:
     get:
       tags: [admin]
       operationId: listChainFailures
-      summary: Events whose chain submission failed (AUS-1.2)
+      summary: Events whose checkpoint failed and that have not confirmed since (AUS-1.2)
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
@@ -1123,7 +1125,7 @@ components:
         NOT_SUBMITTED: recorded and queued for the next checkpoint (or awaiting a retry); txHash is null.
         PENDING: its checkpoint is submitted on-chain; txHash is set; waiting for confirmation.
         CONFIRMED: seen on-chain at the required depth; earned points are now spendable.
-        FAILED: gave up after the retry limit or the transaction was rejected; earned points are not credited.
+        FAILED: kept for events from before failed checkpoints requeued their events; earned points are not credited. A checkpoint that fails now returns its events to NOT_SUBMITTED, with errorCode set.
 
     ChainTx:
       type: object
@@ -1143,7 +1145,9 @@ components:
         confirmedAt: { type: [string, 'null'], format: date-time }
         errorCode:
           type: [string, 'null']
-          description: Short machine code when FAILED, e.g. PROVIDER_UNAVAILABLE, TX_REJECTED.
+          description: |
+            Short machine code for the last chain failure, e.g. PROVIDER_UNAVAILABLE, TX_REJECTED.
+            Set on a NOT_SUBMITTED event whose checkpoint failed and that waits for the next one (or when FAILED); null once CONFIRMED.
 
     Checkpoint:
       type: object
