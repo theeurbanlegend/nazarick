@@ -1,0 +1,1204 @@
+openapi: 3.1.0
+info:
+  title: JiraniPoints API
+  version: 1.0.0
+  summary: Backend contract consumed by the JiraniPoints web app.
+  description: |
+    Single source of truth for the frontend/backend boundary.
+
+    Conventions (see BUILDMAP.md for the full list):
+    - JSON only, camelCase fields, ISO 8601 UTC timestamps, string IDs.
+    - Points are integers. Money is whole Kenyan shillings (`...Kes`, integer).
+    - Errors always use the `Error` shape with a stable `code`.
+    - POST endpoints that change balances or create memberships require an
+      `Idempotency-Key` header. Replaying the same key with the same body returns
+      the original response; the same key with a different body returns 409
+      `IDEMPOTENCY_CONFLICT`.
+    - Lists are cursor-paginated: `?cursor=&limit=` → `{ items, nextCursor }`.
+    - Ledger decision (b): earned points become spendable only once their
+      Cardano transaction is CONFIRMED. Earn and redeem submit the transaction
+      and return as soon as it is submitted (status PENDING, txHash set); a
+      background job queries the chain and moves it to CONFIRMED (or FAILED).
+      Every loyalty event carries a `chainTx` whose status moves
+      NOT_SUBMITTED → PENDING → CONFIRMED | FAILED. Poll
+      `GET /loyalty/events/{eventId}` to follow it.
+
+    Change rule: this file changes only through a small PR to `main`, merged
+    before either side depends on the change.
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Local backend
+  - url: http://127.0.0.1:4010
+    description: Prism mock server (npx @stoplight/prism-cli mock api/openapi.yaml)
+
+tags:
+  - name: system
+  - name: auth
+  - name: business
+  - name: campaigns
+  - name: public
+    description: No authentication. Used by the customer join page.
+  - name: customer
+    description: Customer-facing, authenticated with the customer token issued at join.
+  - name: loyalty
+    description: Staff operations at the counter (lookup, earn, redeem) and event history.
+  - name: merchant
+  - name: admin
+  - name: dev
+    description: Non-production only. Returns 404 when NODE_ENV=production.
+
+security:
+  - merchantAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: Liveness, network and chain-provider status (for a status banner)
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+
+  /auth/register:
+    post:
+      tags: [auth]
+      operationId: registerMerchant
+      summary: Register a merchant account together with its business (FR-01, FR-02)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Account and business created; returns a session token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '409':
+          description: Email already registered (code EMAIL_TAKEN)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Sign in (merchant or admin)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /auth/me:
+    get:
+      tags: [auth]
+      operationId: getMe
+      summary: Current user and business (used to restore a session on page load)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthMe' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /business/profile:
+    get:
+      tags: [business]
+      operationId: getBusinessProfile
+      summary: Read the merchant's business profile (FR-02)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Business' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    put:
+      tags: [business]
+      operationId: updateBusinessProfile
+      summary: Update the merchant's business profile (FR-02)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BusinessProfileInput' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Business' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /campaigns:
+    get:
+      tags: [campaigns]
+      operationId: listCampaigns
+      summary: List the merchant's campaigns (FR-03)
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/CampaignStatus' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Campaign' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    post:
+      tags: [campaigns]
+      operationId: createCampaign
+      summary: Create a campaign (FR-03). Returns its join code and join URL (journey step 3).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CampaignInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Campaign' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /campaigns/{campaignId}:
+    parameters:
+      - $ref: '#/components/parameters/CampaignId'
+    get:
+      tags: [campaigns]
+      operationId: getCampaign
+      summary: View one campaign (FR-03)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Campaign' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [campaigns]
+      operationId: updateCampaign
+      summary: Edit, pause or resume a campaign (FR-03)
+      description: |
+        Send only the fields to change. Pausing = `{ "status": "PAUSED" }`.
+        `earningRule` and `rewardThreshold` can't change once the campaign has
+        members (409 `CAMPAIGN_LOCKED`), so existing balances keep their meaning.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CampaignPatch' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Campaign' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Rule change on a campaign with members (code CAMPAIGN_LOCKED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /public/campaigns/{joinCode}:
+    parameters:
+      - $ref: '#/components/parameters/JoinCode'
+    get:
+      tags: [public]
+      operationId: getPublicCampaign
+      summary: Campaign details for the join page opened from the QR code / link
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicCampaign' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /public/campaigns/{joinCode}/join:
+    parameters:
+      - $ref: '#/components/parameters/JoinCode'
+    post:
+      tags: [public]
+      operationId: joinCampaign
+      summary: Customer joins a campaign without a wallet (FR-04, FR-05)
+      description: |
+        Creates the customer (if new) and the membership, and returns a
+        `customerToken` the browser stores to open the customer view later.
+        The customer is identified by their email or phone (`contact`). If that
+        contact already exists, the same customer is reused; if they've already
+        joined this campaign, returns 200 with the existing membership and a
+        fresh token instead of creating a duplicate.
+        A paused campaign returns 409 `CAMPAIGN_PAUSED`.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JoinRequest' }
+      responses:
+        '201':
+          description: Joined
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JoinResponse' }
+        '200':
+          description: Already a member; existing membership returned
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JoinResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /customer/me:
+    get:
+      tags: [customer]
+      operationId: getCustomerLoyalty
+      summary: Customer's points, progress, available rewards and recent activity (FR-08)
+      security:
+        - customerToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerLoyalty' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /customers/lookup:
+    get:
+      tags: [loyalty]
+      operationId: lookupCustomer
+      summary: Staff finds a customer by the code shown in their QR (FR-05)
+      description: Returns only memberships in the signed-in merchant's own campaigns.
+      parameters:
+        - name: code
+          in: query
+          required: true
+          description: Customer code (as printed or decoded from the QR payload). Case-insensitive.
+          schema: { type: string, example: JP-7K3Q }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LookupResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /loyalty/earn:
+    post:
+      tags: [loyalty]
+      operationId: earnPoints
+      summary: Record an eligible purchase and award points (FR-06, FR-10, FR-12)
+      description: |
+        Points are calculated on the server from the campaign's earning rule;
+        the request never carries a points amount. `purchaseAmountKes` is
+        required when the rule type is PER_AMOUNT and ignored for PER_VISIT.
+
+        The event is recorded and its Cardano transaction submitted before the
+        response returns: `event.chainTx.status` is PENDING with `txHash` set
+        ("submitted on-chain"), or NOT_SUBMITTED if submission failed and will
+        be retried by the background job. The new points count in
+        `balance.pending` until the transaction is CONFIRMED, then move to
+        `balance.spendable` (decision b). If the transaction ends FAILED, the
+        points are never credited. Poll the event to follow confirmation.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EarnRequest' }
+      responses:
+        '201':
+          description: Points awarded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EarnResponse' }
+        '200':
+          description: Idempotent replay of an earlier identical request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EarnResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /loyalty/redeem:
+    post:
+      tags: [loyalty]
+      operationId: redeemReward
+      summary: Redeem one reward for a member who has reached the threshold (FR-07, FR-10, FR-12)
+      description: |
+        Deducts exactly `rewardThreshold` points from the spendable
+        (confirmed) balance, immediately, so the reward can be handed over at
+        the counter and the same points can't be redeemed twice. The redemption
+        is then anchored on-chain like an earn (PENDING → CONFIRMED); if
+        anchoring fails, the job retries it, and the redemption is never
+        reversed. Fails with 409 `INSUFFICIENT_POINTS` if the spendable balance
+        is below the threshold (points still confirming don't count), and 409
+        `CAMPAIGN_PAUSED` if the campaign is paused.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RedeemRequest' }
+      responses:
+        '201':
+          description: Reward redeemed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RedeemResponse' }
+        '200':
+          description: Idempotent replay of an earlier identical request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RedeemResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /loyalty/events:
+    get:
+      tags: [loyalty]
+      operationId: listEvents
+      summary: Activity history for the merchant, newest first (FR-09, FR-12)
+      parameters:
+        - name: campaignId
+          in: query
+          required: false
+          schema: { type: string }
+        - name: membershipId
+          in: query
+          required: false
+          schema: { type: string }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventPage' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /loyalty/events/{eventId}:
+    parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [loyalty]
+      operationId: getEvent
+      summary: One event with its chain transaction status (FR-11). Poll this.
+      security:
+        - merchantAuth: []
+        - customerToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoyaltyEvent' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /merchant/overview:
+    get:
+      tags: [merchant]
+      operationId: getMerchantOverview
+      summary: Dashboard metrics and recent activity (FR-09)
+      parameters:
+        - name: campaignId
+          in: query
+          required: false
+          description: Limit metrics to one campaign. Omit for all campaigns.
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MerchantOverview' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /merchant/customers:
+    get:
+      tags: [merchant]
+      operationId: listMerchantCustomers
+      summary: Enrolled customers with balances (FR-09)
+      parameters:
+        - name: campaignId
+          in: query
+          required: false
+          schema: { type: string }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MemberPage' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /admin/merchants:
+    get:
+      tags: [admin]
+      operationId: listMerchants
+      summary: Review merchant accounts (AUS-1.1). Admin role only.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminMerchantPage' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/merchants/{merchantId}:
+    parameters:
+      - name: merchantId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [admin]
+      operationId: updateMerchantStatus
+      summary: Suspend or reactivate a merchant (AUS-1.1)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { $ref: '#/components/schemas/MerchantStatus' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminMerchant' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/chain-failures:
+    get:
+      tags: [admin]
+      operationId: listChainFailures
+      summary: Events whose chain submission failed (AUS-1.2)
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventPage' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /dev/seed:
+    post:
+      tags: [dev]
+      operationId: seedDemoData
+      summary: Reset and seed sample data (non-production only)
+      description: |
+        Resets and seeds sample data for local development and walkthroughs:
+        a merchant, several campaigns (at least one
+        ACTIVE PER_VISIT and one PER_AMOUNT), customers identified by email or
+        phone, memberships across campaigns, and earn/redeem events, including
+        one customer one confirmation away from a reward. Credentials and
+        contacts are returned in the response; none are hardcoded here.
+      security: []
+      responses:
+        '200':
+          description: Seeded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [merchantEmail, merchantPassword, joinCodes, customers]
+                properties:
+                  merchantEmail: { type: string }
+                  merchantPassword: { type: string }
+                  joinCodes:
+                    type: array
+                    items: { type: string }
+                  customers:
+                    type: array
+                    items:
+                      type: object
+                      required: [displayName, contact, customerCode]
+                      properties:
+                        displayName: { type: string }
+                        contact: { $ref: '#/components/schemas/ContactInput' }
+                        customerCode: { type: string }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    merchantAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Session token from /auth/register or /auth/login. Carries role and businessId.
+    customerToken:
+      type: apiKey
+      in: header
+      name: X-Customer-Token
+      description: Opaque token returned by the join endpoint; stored by the browser.
+
+  parameters:
+    CampaignId:
+      name: campaignId
+      in: path
+      required: true
+      schema: { type: string }
+    JoinCode:
+      name: joinCode
+      in: path
+      required: true
+      description: Short public code embedded in the campaign's QR code and join URL.
+      schema: { type: string, example: KINYOZI-3F9 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated UUID, one per user action. Reuse it when retrying the same action.
+      schema: { type: string, format: uuid }
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    ValidationFailed:
+      description: Request body or query failed validation (code VALIDATION_FAILED)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error:
+              code: VALIDATION_FAILED
+              message: rewardThreshold must be a positive integer
+              details: { field: rewardThreshold }
+    Unauthenticated:
+      description: Missing or invalid token (code UNAUTHENTICATED)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Authenticated but not allowed, e.g. another merchant's data (code FORBIDDEN or MERCHANT_SUSPENDED)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Resource not found or not visible to this caller (code NOT_FOUND)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: |
+        Business-rule conflict. `code` is one of CAMPAIGN_PAUSED,
+        INSUFFICIENT_POINTS, IDEMPOTENCY_CONFLICT.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error:
+              code: INSUFFICIENT_POINTS
+              message: Customer has 7 spendable points; this reward needs 10.
+              details: { spendable: 7, required: 10 }
+
+  schemas:
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHENTICATED
+        - FORBIDDEN
+        - MERCHANT_SUSPENDED
+        - NOT_FOUND
+        - EMAIL_TAKEN
+        - CAMPAIGN_PAUSED
+        - CAMPAIGN_LOCKED
+        - INSUFFICIENT_POINTS
+        - IDEMPOTENCY_CONFLICT
+        - RATE_LIMITED
+        - INTERNAL
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { $ref: '#/components/schemas/ErrorCode' }
+            message:
+              type: string
+              description: Human-readable; safe to show in the UI.
+            details:
+              type: object
+              additionalProperties: true
+
+    Health:
+      type: object
+      required: [status, network, chainProvider, version]
+      properties:
+        status: { type: string, enum: [ok] }
+        network: { $ref: '#/components/schemas/Network' }
+        chainProvider: { type: string, enum: [UP, DOWN] }
+        version: { type: string, example: 1.0.0 }
+
+    Network:
+      type: string
+      enum: [preprod, preview, mainnet, devnet]
+      example: preprod
+
+    Role:
+      type: string
+      enum: [MERCHANT_OWNER, ADMIN]
+      description: STAFF is planned for v2; in v1 the merchant owner also acts as staff.
+
+    User:
+      type: object
+      required: [id, email, role, businessId, createdAt]
+      properties:
+        id: { type: string, example: usr_01J9Z }
+        email: { type: string, format: email, example: wanjiru@kinyozi.co.ke }
+        role: { $ref: '#/components/schemas/Role' }
+        businessId:
+          type: [string, 'null']
+          example: biz_01J9Z
+        createdAt: { type: string, format: date-time }
+
+    RegisterRequest:
+      type: object
+      required: [email, password, business]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+        business: { $ref: '#/components/schemas/BusinessProfileInput' }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+
+    AuthResponse:
+      type: object
+      required: [token, user, business]
+      properties:
+        token: { type: string, description: JWT; send as Authorization Bearer }
+        user: { $ref: '#/components/schemas/User' }
+        business:
+          oneOf:
+            - $ref: '#/components/schemas/Business'
+            - type: 'null'
+
+    AuthMe:
+      type: object
+      required: [user, business]
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        business:
+          oneOf:
+            - $ref: '#/components/schemas/Business'
+            - type: 'null'
+
+    BusinessCategory:
+      type: string
+      enum: [BARBERSHOP, SALON, CAFE, RESTAURANT, BOUTIQUE, CAR_WASH, OTHER]
+
+    BusinessProfileInput:
+      type: object
+      required: [name, category, location]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 80, example: Kinyozi Fresh Cuts }
+        category: { $ref: '#/components/schemas/BusinessCategory' }
+        location: { type: string, maxLength: 120, example: Ngara Rd, Nairobi }
+        logoUrl:
+          type: [string, 'null']
+          format: uri
+        contactPhone:
+          type: [string, 'null']
+          example: '+254712345678'
+        contactEmail:
+          type: [string, 'null']
+          format: email
+
+    Business:
+      allOf:
+        - $ref: '#/components/schemas/BusinessProfileInput'
+        - type: object
+          required: [id, status, createdAt]
+          properties:
+            id: { type: string, example: biz_01J9Z }
+            status: { $ref: '#/components/schemas/MerchantStatus' }
+            createdAt: { type: string, format: date-time }
+
+    MerchantStatus:
+      type: string
+      enum: [ACTIVE, SUSPENDED]
+
+    EarningRule:
+      type: object
+      required: [type, value]
+      description: |
+        PER_VISIT: `value` points per eligible purchase.
+        PER_AMOUNT: 1 point per `value` KSh spent, rounded down
+        (e.g. value 100 → KSh 450 earns 4 points).
+      properties:
+        type: { type: string, enum: [PER_VISIT, PER_AMOUNT] }
+        value: { type: integer, minimum: 1, example: 1 }
+
+    CampaignStatus:
+      type: string
+      enum: [DRAFT, ACTIVE, PAUSED]
+
+    CampaignInput:
+      type: object
+      required: [name, earningRule, rewardThreshold, rewardDescription]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 80, example: 10th cut free }
+        earningRule: { $ref: '#/components/schemas/EarningRule' }
+        rewardThreshold:
+          type: integer
+          minimum: 1
+          description: Points needed for one reward.
+          example: 10
+        rewardDescription: { type: string, maxLength: 140, example: One free haircut }
+        terms:
+          type: [string, 'null']
+          maxLength: 1000
+        status:
+          type: string
+          enum: [DRAFT, ACTIVE]
+          default: ACTIVE
+
+    CampaignPatch:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 2, maxLength: 80 }
+        earningRule: { $ref: '#/components/schemas/EarningRule' }
+        rewardThreshold: { type: integer, minimum: 1 }
+        rewardDescription: { type: string, maxLength: 140 }
+        terms:
+          type: [string, 'null']
+          maxLength: 1000
+        status: { $ref: '#/components/schemas/CampaignStatus' }
+
+    Campaign:
+      type: object
+      required: [id, businessId, name, earningRule, rewardThreshold, rewardDescription, terms, status, joinCode, joinUrl, memberCount, createdAt, updatedAt]
+      properties:
+        id: { type: string, example: cmp_01J9Z }
+        businessId: { type: string, example: biz_01J9Z }
+        name: { type: string, example: 10th cut free }
+        earningRule: { $ref: '#/components/schemas/EarningRule' }
+        rewardThreshold: { type: integer, example: 10 }
+        rewardDescription: { type: string, example: One free haircut }
+        terms: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/CampaignStatus' }
+        joinCode: { type: string, example: KINYOZI-3F9 }
+        joinUrl:
+          type: string
+          format: uri
+          description: Frontend URL to encode in the QR code.
+          example: http://localhost:5173/join/KINYOZI-3F9
+        memberCount: { type: integer, example: 3 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    PublicCampaign:
+      type: object
+      required: [joinCode, name, earningRuleSummary, rewardThreshold, rewardDescription, terms, status, business]
+      properties:
+        joinCode: { type: string, example: KINYOZI-3F9 }
+        name: { type: string, example: 10th cut free }
+        earningRuleSummary: { type: string, example: 1 point per visit }
+        rewardThreshold: { type: integer, example: 10 }
+        rewardDescription: { type: string, example: One free haircut }
+        terms: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/CampaignStatus' }
+        business:
+          type: object
+          required: [name, category, location, logoUrl]
+          properties:
+            name: { type: string, example: Kinyozi Fresh Cuts }
+            category: { $ref: '#/components/schemas/BusinessCategory' }
+            location: { type: string, example: Ngara Rd, Nairobi }
+            logoUrl: { type: [string, 'null'] }
+
+    ContactInput:
+      type: object
+      required: [type, value]
+      properties:
+        type: { type: string, enum: [PHONE, EMAIL] }
+        value: { type: string, example: '+254712345678' }
+
+    JoinRequest:
+      type: object
+      required: [displayName, contact, consent]
+      properties:
+        displayName: { type: string, minLength: 1, maxLength: 40, example: Otieno }
+        contact:
+          $ref: '#/components/schemas/ContactInput'
+          description: |
+            Required. The customer's identifier: an email address or phone
+            number. Joining again with the same contact returns the existing
+            customer and membership instead of creating duplicates.
+        consent:
+          type: boolean
+          const: true
+          description: Customer accepted the privacy notice.
+
+    Customer:
+      type: object
+      required: [id, displayName, customerCode, qrPayload, createdAt]
+      properties:
+        id: { type: string, example: cus_01J9Z }
+        displayName: { type: string, example: Otieno }
+        customerCode:
+          type: string
+          description: Short code staff can type if the QR can't be scanned.
+          example: JP-7K3Q
+        qrPayload:
+          type: string
+          description: String to render as the customer's QR code. Contains only the customer code.
+          example: jiranipoints:customer:JP-7K3Q
+        createdAt: { type: string, format: date-time }
+
+    Balance:
+      type: object
+      required: [total, pending, spendable]
+      description: |
+        Ledger decision (b): only confirmed points can be spent.
+        spendable = confirmed earned points minus all redemptions (a
+        redemption counts as soon as it's made).
+        pending = earned points whose transaction is not yet CONFIRMED
+        (NOT_SUBMITTED or PENDING).
+        total = spendable + pending. Earns that ended FAILED count in neither.
+        The frontend gates the Redeem button on `spendable` and shows
+        `pending` as "confirming".
+      properties:
+        total: { type: integer, example: 11 }
+        pending: { type: integer, example: 1 }
+        spendable: { type: integer, example: 10 }
+
+    Progress:
+      type: object
+      required: [current, threshold, percent, rewardsAvailable]
+      properties:
+        current:
+          type: integer
+          description: spendable modulo threshold, or threshold if a reward is available.
+          example: 10
+        threshold: { type: integer, example: 10 }
+        percent: { type: integer, minimum: 0, maximum: 100, example: 100 }
+        rewardsAvailable:
+          type: integer
+          description: floor(spendable / threshold)
+          example: 1
+
+    Membership:
+      type: object
+      required: [id, campaignId, customerId, balance, progress, joinedAt]
+      properties:
+        id: { type: string, example: mem_01J9Z }
+        campaignId: { type: string, example: cmp_01J9Z }
+        customerId: { type: string, example: cus_01J9Z }
+        balance: { $ref: '#/components/schemas/Balance' }
+        progress: { $ref: '#/components/schemas/Progress' }
+        joinedAt: { type: string, format: date-time }
+
+    JoinResponse:
+      type: object
+      required: [customer, membership, campaign, customerToken]
+      properties:
+        customer: { $ref: '#/components/schemas/Customer' }
+        membership: { $ref: '#/components/schemas/Membership' }
+        campaign: { $ref: '#/components/schemas/PublicCampaign' }
+        customerToken:
+          type: string
+          description: Store in localStorage; send as X-Customer-Token.
+
+    CustomerLoyalty:
+      type: object
+      required: [customer, memberships, recentEvents]
+      properties:
+        customer: { $ref: '#/components/schemas/Customer' }
+        memberships:
+          type: array
+          items:
+            type: object
+            required: [membership, campaign]
+            properties:
+              membership: { $ref: '#/components/schemas/Membership' }
+              campaign: { $ref: '#/components/schemas/PublicCampaign' }
+        recentEvents:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/LoyaltyEvent' }
+
+    CampaignRef:
+      type: object
+      required: [id, name, status, rewardThreshold, rewardDescription]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        status: { $ref: '#/components/schemas/CampaignStatus' }
+        rewardThreshold: { type: integer }
+        rewardDescription: { type: string }
+
+    LookupResult:
+      type: object
+      required: [customer, memberships]
+      properties:
+        customer: { $ref: '#/components/schemas/Customer' }
+        memberships:
+          type: array
+          description: Only this merchant's campaigns. Empty if the customer hasn't joined any.
+          items:
+            type: object
+            required: [membership, campaign]
+            properties:
+              membership: { $ref: '#/components/schemas/Membership' }
+              campaign: { $ref: '#/components/schemas/CampaignRef' }
+
+    EarnRequest:
+      type: object
+      required: [membershipId]
+      properties:
+        membershipId: { type: string, example: mem_01J9Z }
+        purchaseAmountKes:
+          type: integer
+          minimum: 1
+          description: Required for PER_AMOUNT campaigns.
+          example: 450
+        purchaseReference:
+          type: [string, 'null']
+          maxLength: 64
+          description: Optional receipt / M-Pesa reference. Never sent on-chain.
+      additionalProperties: false
+
+    RedeemRequest:
+      type: object
+      required: [membershipId]
+      properties:
+        membershipId: { type: string, example: mem_01J9Z }
+      additionalProperties: false
+
+    ChainStatus:
+      type: string
+      enum: [NOT_SUBMITTED, PENDING, CONFIRMED, FAILED]
+      description: |
+        NOT_SUBMITTED: recorded, submission not yet accepted by the chain provider (the job retries).
+        PENDING: submitted on-chain; txHash is set; waiting for confirmation.
+        CONFIRMED: seen on-chain at the required depth; earned points are now spendable.
+        FAILED: gave up after the retry limit or the transaction was rejected; earned points are not credited.
+
+    ChainTx:
+      type: object
+      required: [status, network, txHash, explorerUrl, submittedAt, confirmedAt, errorCode]
+      properties:
+        status: { $ref: '#/components/schemas/ChainStatus' }
+        network: { $ref: '#/components/schemas/Network' }
+        txHash:
+          type: [string, 'null']
+          example: 9f2c5b1e0a7d4c3b8e6f1a2d3c4b5a69788776655443322110ffeeddccbbaa99
+        explorerUrl:
+          type: [string, 'null']
+          format: uri
+          example: https://preprod.cardanoscan.io/transaction/9f2c5b1e0a7d4c3b8e6f1a2d3c4b5a69788776655443322110ffeeddccbbaa99
+        submittedAt: { type: [string, 'null'], format: date-time }
+        confirmedAt: { type: [string, 'null'], format: date-time }
+        errorCode:
+          type: [string, 'null']
+          description: Short machine code when FAILED, e.g. PROVIDER_UNAVAILABLE, TX_REJECTED.
+
+    EventType:
+      type: string
+      enum: [EARN, REDEEM, ADJUSTMENT]
+
+    LoyaltyEvent:
+      type: object
+      required: [id, type, membershipId, campaignId, businessId, customerId, customerDisplayName, pointsDelta, purchaseReference, actorUserId, createdAt, chainTx]
+      properties:
+        id: { type: string, example: evt_01J9Z }
+        type: { $ref: '#/components/schemas/EventType' }
+        membershipId: { type: string }
+        campaignId: { type: string }
+        businessId: { type: string }
+        customerId: { type: string }
+        customerDisplayName: { type: string, example: Otieno }
+        pointsDelta:
+          type: integer
+          description: Positive for EARN, negative for REDEEM.
+          example: 1
+        purchaseReference: { type: [string, 'null'] }
+        actorUserId: { type: string }
+        createdAt: { type: string, format: date-time }
+        chainTx: { $ref: '#/components/schemas/ChainTx' }
+
+    Redemption:
+      type: object
+      required: [id, membershipId, campaignId, eventId, rewardDescriptionSnapshot, redeemedBy, redeemedAt]
+      properties:
+        id: { type: string, example: red_01J9Z }
+        membershipId: { type: string }
+        campaignId: { type: string }
+        eventId: { type: string }
+        rewardDescriptionSnapshot: { type: string, example: One free haircut }
+        redeemedBy: { type: string, description: User ID of the staff member }
+        redeemedAt: { type: string, format: date-time }
+
+    EarnResponse:
+      type: object
+      required: [event, membership]
+      properties:
+        event: { $ref: '#/components/schemas/LoyaltyEvent' }
+        membership: { $ref: '#/components/schemas/Membership' }
+
+    RedeemResponse:
+      type: object
+      required: [event, redemption, membership]
+      properties:
+        event: { $ref: '#/components/schemas/LoyaltyEvent' }
+        redemption: { $ref: '#/components/schemas/Redemption' }
+        membership: { $ref: '#/components/schemas/Membership' }
+
+    MerchantOverview:
+      type: object
+      required: [customerCount, pointsIssued, pointsRedeemed, pointsOutstanding, rewardsRedeemed, activeCampaigns, chain, recentEvents]
+      properties:
+        customerCount: { type: integer, example: 3 }
+        pointsIssued: { type: integer, example: 24 }
+        pointsRedeemed: { type: integer, example: 10 }
+        pointsOutstanding: { type: integer, example: 14 }
+        rewardsRedeemed: { type: integer, example: 1 }
+        activeCampaigns: { type: integer, example: 1 }
+        chain:
+          type: object
+          required: [pending, failed, confirmed]
+          properties:
+            pending: { type: integer, example: 1 }
+            failed: { type: integer, example: 0 }
+            confirmed: { type: integer, example: 7 }
+        recentEvents:
+          type: array
+          maxItems: 10
+          items: { $ref: '#/components/schemas/LoyaltyEvent' }
+
+    MemberListItem:
+      type: object
+      required: [customer, membership, campaign, lastActivityAt]
+      properties:
+        customer: { $ref: '#/components/schemas/Customer' }
+        membership: { $ref: '#/components/schemas/Membership' }
+        campaign: { $ref: '#/components/schemas/CampaignRef' }
+        lastActivityAt: { type: [string, 'null'], format: date-time }
+
+    EventPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/LoyaltyEvent' }
+        nextCursor: { type: [string, 'null'] }
+
+    MemberPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/MemberListItem' }
+        nextCursor: { type: [string, 'null'] }
+
+    AdminMerchant:
+      type: object
+      required: [id, ownerEmail, business, status, campaignCount, createdAt]
+      properties:
+        id: { type: string, description: The business ID }
+        ownerEmail: { type: string, format: email }
+        business: { $ref: '#/components/schemas/Business' }
+        status: { $ref: '#/components/schemas/MerchantStatus' }
+        campaignCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+
+    AdminMerchantPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminMerchant' }
+        nextCursor: { type: [string, 'null'] }

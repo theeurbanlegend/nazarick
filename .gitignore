@@ -4,6 +4,14 @@ build/
 dist/
 # Generated code (e.g. blueprint bundled into the off-chain library)
 *.generated.ts
+# Compiled Plutus blueprints (rebuilt by `just build`; script addresses go in the README)
+blueprint/plutus.json
+on-chain/plutus.json
+
+# Local devnet runtime files (Yaci DevKit)
+devnet/logs/
+devnet/.yaci-devnet.log
+devnet/yaci-cli.history
 
 # Dependencies
 node_modules/
@@ -15,6 +23,9 @@ node_modules/
 .env
 .env.*
 !.env.example
+
+# Local agent skill links (e.g. Cardano Dev Skills for Codex)
+.agents/
 
 # IDE
 .idea/
