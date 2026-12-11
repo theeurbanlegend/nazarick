@@ -4,6 +4,7 @@ import { FAKE_CHAIN } from '../../constants';
 import {
   BuiltTx,
   ChainAnchor,
+  ChainHead,
   CheckpointHeader,
 } from './chain-anchor.interface';
 import { FakeChainState, sharedFakeChainState } from './fake-chain.state';
@@ -19,6 +20,10 @@ export class FakeChainAnchor implements ChainAnchor {
 
   genesisHeader(): Promise<CheckpointHeader> {
     return Promise.resolve(genesisHeader(0));
+  }
+
+  chainHead(): Promise<ChainHead | null> {
+    return Promise.resolve(this.state.head);
   }
 
   buildCheckpointTx(header: CheckpointHeader): Promise<BuiltTx> {

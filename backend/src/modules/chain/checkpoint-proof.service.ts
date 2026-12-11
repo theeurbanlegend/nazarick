@@ -29,7 +29,10 @@ export class CheckpointProofService {
     private readonly ledger: LedgerService,
   ) {}
 
-  /** Null when the membership isn't in a confirmed checkpoint yet. */
+  /**
+   * Null when the membership isn't in a confirmed checkpoint yet, or when the
+   * latest one was adopted from the chain and cannot be rebuilt here.
+   */
   async prove(
     businessId: string,
     membershipId: string,
@@ -38,7 +41,7 @@ export class CheckpointProofService {
       where: { status: ChainStatus.CONFIRMED },
       order: { epoch: 'DESC' },
     });
-    if (!cp) return null;
+    if (!cp || cp.adopted) return null;
     const tree = await this.treeOf(cp);
     if (!tree.balances.has(membershipId) || !tree.shops.has(businessId)) {
       return null;

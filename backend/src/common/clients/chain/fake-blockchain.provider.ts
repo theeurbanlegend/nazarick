@@ -1,3 +1,4 @@
+import { decodeHeaderDatum } from 'nazarick-off-chain/ledger';
 import {
   BlockchainProvider,
   TxRejectedError,
@@ -34,6 +35,9 @@ export class FakeBlockchainProvider implements BlockchainProvider {
     ) as FakeTx;
     this.state.submittedAt.set(txHash, this.now());
     this.state.datums.set(txHash, datums);
+    // Once a test gives the fake a chain head, every submission moves it on.
+    const header = datums.length ? decodeHeaderDatum(datums[0]) : null;
+    if (this.state.head && header) this.state.head = { header, txHash };
     return Promise.resolve({ txHash });
   }
 

@@ -51,6 +51,15 @@ export class Checkpoint {
   @Column({ type: 'boolean', default: false })
   express!: boolean;
 
+  /**
+   * Found on the chain rather than posted from this database: the chain was
+   * ahead (a lost or restored database, or a new instance on an existing
+   * ledger). It carries no events here, so its state root cannot be rebuilt
+   * and no proof is served against it.
+   */
+  @Column({ type: 'boolean', default: false })
+  adopted!: boolean;
+
   /** The shops whose redemptions asked for this checkpoint early (their monthly allowance). */
   @Column({ type: 'uuid', array: true, default: () => "'{}'" })
   expressBusinessIds!: string[];

@@ -3,6 +3,7 @@ import {
   buildEventsTree,
   buildStateTree,
   EMPTY_ROOT,
+  genesisHeader,
   headerHash,
   verifyMembership,
 } from 'nazarick-off-chain/ledger';
@@ -18,7 +19,11 @@ import {
   BlockchainProvider,
   TxRejectedError,
 } from '../src/common/clients/chain/blockchain-provider.interface';
-import { ChainAnchor } from '../src/common/clients/chain/chain-anchor.interface';
+import {
+  ChainAnchor,
+  CheckpointHeader,
+} from '../src/common/clients/chain/chain-anchor.interface';
+import { sharedFakeChainState } from '../src/common/clients/chain/fake-chain.state';
 import { ChainStatus, Network } from '../src/common/types/enums';
 import {
   ChainAnchoringService,
@@ -102,6 +107,7 @@ describe('Ledger checkpoints', () => {
   });
   afterEach(() => {
     jest.restoreAllMocks();
+    sharedFakeChainState.head = null;
   });
   afterAll(async () => {
     await ctx.close();
@@ -496,6 +502,118 @@ describe('Ledger checkpoints', () => {
           spendable: 1,
         });
       });
+    });
+  });
+
+  describe('a chain that is not where this database left it', () => {
+    const hashOf = (byte: string) => byte.repeat(64);
+    const elsewhere = (epoch: number): CheckpointHeader => ({
+      epoch,
+      prevHeaderHash: hashOf('1'),
+      stateRoot: hashOf('2'),
+      eventsRoot: hashOf('3'),
+      attestationsRoot: EMPTY_ROOT,
+      postedAt: Date.now() - 60_000,
+    });
+    const chainAt = (header: CheckpointHeader, txHash = hashOf('a')) => {
+      sharedFakeChainState.head = { header, txHash };
+    };
+
+    it('adopts the chain head and links the next checkpoints to it', async () => {
+      const head = elsewhere(3);
+      chainAt(head);
+      await earnOnce();
+      await checkpointAndConfirm(ctx.app);
+
+      const [adopted, ours] = await checkpoints().find({
+        order: { epoch: 'ASC' },
+      });
+      expect(adopted).toMatchObject({
+        ...head,
+        adopted: true,
+        status: ChainStatus.CONFIRMED,
+        txHash: hashOf('a'),
+      });
+      expect(ours).toMatchObject({
+        epoch: 4,
+        adopted: false,
+        prevHeaderHash: headerHash(head),
+        status: ChainStatus.CONFIRMED,
+      });
+      expect(ours.postedAt).toBeGreaterThan(head.postedAt);
+
+      await earnOnce();
+      await job().runOnce(windowsLater(ctx.app, 2));
+      await job().runOnce(windowsLater(ctx.app, 2));
+      const next = await checkpoints().findOneByOrFail({ epoch: 5 });
+      expect(next.prevHeaderHash).toBe(headerHash(headerOf(ours)));
+      expect(next.status).toBe(ChainStatus.CONFIRMED);
+      expect((await proof()).body.verified).toBe(true);
+    });
+
+    it('serves no proof while the latest confirmed checkpoint is an adopted one', async () => {
+      chainAt(elsewhere(3));
+      await earnOnce();
+      jest
+        .spyOn(provider, 'getTxStatus')
+        .mockResolvedValue({ found: false, confirmations: 0 });
+      await job().runOnce(windowsLater(ctx.app));
+      expect((await proof()).status).toBe(404);
+    });
+
+    it('recognises its own checkpoint already on the chain', async () => {
+      await earnOnce();
+      jest
+        .spyOn(provider, 'submitTx')
+        .mockRejectedValueOnce(new TxRejectedError('rejected'));
+      const at = windowsLater(ctx.app);
+      await job().runOnce(at);
+      const [cp] = await allCheckpoints();
+      chainAt({ ...headerOf(cp), postedAt: cp.postedAt + 5 }, hashOf('b'));
+
+      await job().runOnce(afterBackoff(at));
+      await job().runOnce(afterBackoff(at));
+      expect(await allCheckpoints()).toEqual([
+        expect.objectContaining({
+          id: cp.id,
+          epoch: 1,
+          status: ChainStatus.CONFIRMED,
+          txHash: hashOf('b'),
+        }),
+      ]);
+    });
+
+    const holdsWithoutFailing = async (from: Date, earnId: string) => {
+      for (let n = 1; n <= CHAIN.MAX_SUBMIT_ATTEMPTS + 1; n++) {
+        await job().runOnce(afterBackoff(from, n));
+      }
+      const held = await checkpoints().findOneByOrFail({ epoch: 2 });
+      expect(held).toMatchObject({
+        status: ChainStatus.NOT_SUBMITTED,
+        errorCode: CHAIN_ERROR_CODES.LEDGER_DIVERGED,
+        submitAttempts: 0,
+      });
+      expect((await event(earnId)).chainTx.status).toBe('NOT_SUBMITTED');
+    };
+
+    it('holds, without failing earns, when the chain is behind this database', async () => {
+      await earnOnce();
+      await checkpointAndConfirm(ctx.app);
+      chainAt(genesisHeader(0));
+      const id = await earnOnce();
+      const at = windowsLater(ctx.app, 2);
+      await job().runOnce(at);
+      await holdsWithoutFailing(at, id);
+    });
+
+    it('holds when the chain has a different checkpoint at the same epoch', async () => {
+      await earnOnce();
+      await checkpointAndConfirm(ctx.app);
+      chainAt(elsewhere(1));
+      const id = await earnOnce();
+      const at = windowsLater(ctx.app, 2);
+      await job().runOnce(at);
+      await holdsWithoutFailing(at, id);
     });
   });
 

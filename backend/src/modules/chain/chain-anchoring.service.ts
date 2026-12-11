@@ -19,6 +19,7 @@ import {
 } from '../../common/clients/chain/blockchain-provider.interface';
 import {
   ChainAnchor,
+  ChainHead,
   CheckpointHeader,
 } from '../../common/clients/chain/chain-anchor.interface';
 import { ChainStatus, EventType } from '../../common/types/enums';
@@ -31,6 +32,9 @@ import { AppConfig } from '../../config/app-config.service';
 import { LedgerService } from '../ledger/ledger.service';
 
 class SubmitTimeoutError extends Error {}
+
+/** The chain and this database disagree about the ledger's history. */
+export class LedgerDivergedError extends Error {}
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout;
@@ -51,6 +55,17 @@ export function headerOf(cp: Checkpoint): CheckpointHeader {
     attestationsRoot: cp.attestationsRoot,
     postedAt: cp.postedAt,
   };
+}
+
+// The same checkpoint, whatever posted_at its transaction was built with.
+function sameCheckpoint(a: CheckpointHeader, b: CheckpointHeader): boolean {
+  return (
+    a.epoch === b.epoch &&
+    a.prevHeaderHash === b.prevHeaderHash &&
+    a.stateRoot === b.stateRoot &&
+    a.eventsRoot === b.eventsRoot &&
+    a.attestationsRoot === b.attestationsRoot
+  );
 }
 
 const IN_FLIGHT = [ChainStatus.NOT_SUBMITTED, ChainStatus.PENDING];
@@ -276,20 +291,32 @@ export class ChainAnchoringService {
         if (status.found)
           return await this.markSubmitted(cp, cp.builtTxHash, now);
       }
-      if (!cp.txCbor) await this.build(cp, now);
+      if (!cp.txCbor) {
+        const landed = await this.build(cp, now);
+        if (landed) return await this.markSubmitted(cp, landed, now);
+      }
       const { txHash } = await withTimeout(
         this.provider.submitTx(cp.txCbor!),
         CHAIN.SUBMIT_TIMEOUT_MS,
       );
       await this.markSubmitted(cp, txHash, now);
     } catch (error) {
+      if (error instanceof LedgerDivergedError) {
+        return this.holdDiverged(cp, error);
+      }
       await this.recordFailedAttempt(cp, error, now);
     }
   }
 
   // Same epoch, events and roots; only posted_at moves, because it has to fall
-  // inside the new transaction's validity range.
-  private async build(cp: Checkpoint, now: Date): Promise<void> {
+  // inside the new transaction's validity range. Returns the hash of a
+  // transaction already on chain for this checkpoint, if there is one.
+  private async build(cp: Checkpoint, now: Date): Promise<string | null> {
+    const head = await this.anchor.chainHead();
+    if (head) {
+      if (sameCheckpoint(head.header, headerOf(cp))) return head.txHash;
+      await this.followChain(cp, head);
+    }
     const prev = await this.previousHeader(this.dataSource.manager);
     cp.postedAt = Math.max(now.getTime(), prev.postedAt + 1);
     const built = await this.anchor.buildCheckpointTx(headerOf(cp));
@@ -298,6 +325,71 @@ export class ChainAnchoringService {
     await this.checkpoints.update(
       { id: cp.id },
       { postedAt: cp.postedAt, txCbor: cp.txCbor, builtTxHash: cp.builtTxHash },
+    );
+    return null;
+  }
+
+  // The chain, not this database, decides which checkpoint comes next. When
+  // the chain is ahead (a lost or restored database, or a new instance on an
+  // existing ledger), its head is recorded as an adopted checkpoint and this
+  // one is renumbered to follow it. Its roots stay valid, because the adopted
+  // checkpoint carries no events here. When the chain is behind or disagrees,
+  // nothing is built until someone looks.
+  private async followChain(cp: Checkpoint, head: ChainHead): Promise<void> {
+    const local = await this.previousHeader(this.dataSource.manager);
+    const { header } = head;
+    if (
+      header.epoch === local.epoch &&
+      headerHash(header) === headerHash(local)
+    ) {
+      return;
+    }
+    if (header.epoch <= local.epoch) {
+      throw new LedgerDivergedError(
+        `The chain holds checkpoint ${header.epoch} (${headerHash(header)}), ` +
+          `this database confirmed ${local.epoch} (${headerHash(local)})`,
+      );
+    }
+    this.logger.warn(
+      `The chain is ahead of this database: adopting checkpoint ${header.epoch} (${head.txHash})`,
+    );
+    cp.epoch = header.epoch + 1;
+    cp.prevHeaderHash = headerHash(header);
+    await this.dataSource.transaction(async (tx) => {
+      await tx.update(
+        Checkpoint,
+        { id: cp.id },
+        { epoch: cp.epoch, prevHeaderHash: cp.prevHeaderHash },
+      );
+      await tx.save(
+        tx.create(Checkpoint, {
+          ...header,
+          adopted: true,
+          express: false,
+          expressBusinessIds: [],
+          network: this.config.get('CARDANO_NETWORK'),
+          status: ChainStatus.CONFIRMED,
+          txHash: head.txHash,
+          confirmedAt: new Date(),
+        }),
+      );
+    });
+  }
+
+  // Not the transaction's fault, so it does not count as an attempt: retrying
+  // cannot help, and giving up would fail the customers' earns.
+  private async holdDiverged(
+    cp: Checkpoint,
+    error: LedgerDivergedError,
+  ): Promise<void> {
+    this.logger.error(`Checkpoint ${cp.epoch} held: ${error.message}`);
+    cp.submitAttempts -= 1;
+    await this.checkpoints.update(
+      { id: cp.id },
+      {
+        submitAttempts: cp.submitAttempts,
+        errorCode: CHAIN_ERROR_CODES.LEDGER_DIVERGED,
+      },
     );
   }
 

@@ -351,6 +351,8 @@ const STATE_LAG_POLL_MS = 5_000;
 export type LedgerSigner = {
   issuerAddress: string;
   genesisHeader(): CheckpointHeader;
+  /** The header in the live state UTxO, and the transaction that made it. */
+  chainHead(): Promise<{ header: CheckpointHeader; txHash: string }>;
   /** Builds and signs (does not submit) the transaction that posts `header`. */
   buildCheckpointTx(header: CheckpointHeader): Promise<{ txCbor: string; txHash: string }>;
 };
@@ -389,6 +391,11 @@ export async function createLedgerSigner(config: {
   return {
     issuerAddress,
     genesisHeader: () => genesisHeader(deployment.genesisPostedAt),
+    async chainHead() {
+      CachedFetcher.wrap(provider).clearVolatile();
+      const { utxo, header } = await ledger.readState();
+      return { header, txHash: utxo.input.txHash };
+    },
     async buildCheckpointTx(header) {
       const deadline = Date.now() + STATE_LAG_TIMEOUT_MS;
       for (;;) {

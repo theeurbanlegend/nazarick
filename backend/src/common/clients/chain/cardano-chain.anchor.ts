@@ -4,6 +4,7 @@ import type { LedgerSigner } from 'nazarick-off-chain/node' with {
 import {
   BuiltTx,
   ChainAnchor,
+  ChainHead,
   CheckpointHeader,
 } from './chain-anchor.interface';
 
@@ -25,6 +26,10 @@ export class CardanoChainAnchor implements ChainAnchor {
 
   async genesisHeader(): Promise<CheckpointHeader> {
     return (await this.load()).genesisHeader();
+  }
+
+  async chainHead(): Promise<ChainHead> {
+    return (await this.load()).chainHead();
   }
 
   async buildCheckpointTx(header: CheckpointHeader): Promise<BuiltTx> {
