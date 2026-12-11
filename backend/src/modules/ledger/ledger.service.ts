@@ -1,0 +1,137 @@
+import { Injectable } from '@nestjs/common';
+import { EntityManager } from 'typeorm';
+import { ChainStatus, EventType } from '../../common/types/enums';
+import { EventView } from '../../common/presenters/presenters';
+import { decodeCursor, encodeCursor } from '../../common/util/cursor';
+import { validationFailed } from '../../common/errors/app.exception';
+import { LoyaltyEvent } from '../../database/entities';
+import { LoyaltyEventRepository } from '../../database/repositories';
+import { Balance, EMPTY_BALANCE } from './balance';
+
+export interface EventFilter {
+  businessId?: string;
+  customerId?: string;
+  campaignId?: string;
+  membershipId?: string;
+  eventId?: string;
+  chainStatus?: ChainStatus;
+}
+
+interface BalanceRow {
+  membership_id: string;
+  spendable: string;
+  pending: string;
+}
+
+@Injectable()
+export class LedgerService {
+  constructor(private readonly events: LoyaltyEventRepository) {}
+
+  // Decision (b): earned points are spendable only once their chain tx is CONFIRMED;
+  // redemptions count immediately whatever their chain status; FAILED earns count nowhere.
+  async balances(
+    membershipIds: string[],
+    manager: EntityManager = this.events.manager,
+  ): Promise<Map<string, Balance>> {
+    const result = new Map<string, Balance>();
+    if (membershipIds.length === 0) return result;
+    const rows: BalanceRow[] = await manager.query(
+      `SELECT e.membership_id,
+         COALESCE(SUM(CASE
+           WHEN e.type = $2 AND ct.status = $3 THEN e.points_delta
+           WHEN e.type <> $2 THEN e.points_delta
+           ELSE 0 END), 0) AS spendable,
+         COALESCE(SUM(CASE
+           WHEN e.type = $2 AND ct.status IN ($4, $5) THEN e.points_delta
+           ELSE 0 END), 0) AS pending
+       FROM loyalty_events e
+       LEFT JOIN chain_transactions ct ON ct.loyalty_event_id = e.id
+       WHERE e.membership_id = ANY($1::uuid[])
+       GROUP BY e.membership_id`,
+      [
+        membershipIds,
+        EventType.EARN,
+        ChainStatus.CONFIRMED,
+        ChainStatus.NOT_SUBMITTED,
+        ChainStatus.PENDING,
+      ],
+    );
+    for (const row of rows) {
+      result.set(row.membership_id, {
+        spendable: Number(row.spendable),
+        pending: Number(row.pending),
+      });
+    }
+    for (const id of membershipIds) {
+      if (!result.has(id)) result.set(id, { ...EMPTY_BALANCE });
+    }
+    return result;
+  }
+
+  async balance(
+    membershipId: string,
+    manager?: EntityManager,
+  ): Promise<Balance> {
+    const map = await this.balances([membershipId], manager);
+    return map.get(membershipId) ?? { ...EMPTY_BALANCE };
+  }
+
+  async findEvent(filter: EventFilter): Promise<EventView | null> {
+    const { items } = await this.findEvents(filter, 1);
+    return items[0] ?? null;
+  }
+
+  async findEvents(
+    filter: EventFilter,
+    limit: number,
+    cursor?: string,
+  ): Promise<{ items: EventView[]; nextCursor: string | null }> {
+    const qb = this.events
+      .createQueryBuilder('e')
+      .innerJoinAndSelect('e.chainTransaction', 'ct')
+      .innerJoinAndSelect('e.customer', 'c');
+
+    if (filter.eventId) qb.andWhere('e.id = :eventId', filter);
+    if (filter.businessId) qb.andWhere('e.businessId = :businessId', filter);
+    if (filter.customerId) qb.andWhere('e.customerId = :customerId', filter);
+    if (filter.campaignId) qb.andWhere('e.campaignId = :campaignId', filter);
+    if (filter.membershipId) {
+      qb.andWhere('e.membershipId = :membershipId', filter);
+    }
+    if (filter.chainStatus) qb.andWhere('ct.status = :chainStatus', filter);
+
+    const cursorId = decodeCursor(cursor);
+    if (cursorId) {
+      const anchor = await this.events.findOne({
+        where: { id: cursorId },
+        select: { id: true, createdAt: true },
+      });
+      if (!anchor) throw validationFailed('cursor', 'cursor is not valid');
+      qb.andWhere(
+        '(e.createdAt, e.id) < (SELECT a.created_at, a.id FROM loyalty_events a WHERE a.id = :cursorId)',
+        { cursorId },
+      );
+    }
+
+    const rows = await qb
+      .orderBy('e.createdAt', 'DESC')
+      .addOrderBy('e.id', 'DESC')
+      .take(limit + 1)
+      .getMany();
+
+    const page = rows.slice(0, limit);
+    return {
+      items: page.map((event) => this.toView(event)),
+      nextCursor:
+        rows.length > limit ? encodeCursor(page[page.length - 1].id) : null,
+    };
+  }
+
+  private toView(event: LoyaltyEvent): EventView {
+    return {
+      event,
+      chainTx: event.chainTransaction!,
+      customerDisplayName: event.customer!.displayName,
+    };
+  }
+}

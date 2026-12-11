@@ -1,0 +1,59 @@
+import { z } from 'zod';
+import {
+  BLOCKCHAIN_PROVIDER_ADAPTERS,
+  CHAIN_ANCHOR_ADAPTERS,
+} from '../common/constants';
+import { Network } from '../common/types/enums';
+
+const optionalString = z
+  .string()
+  .optional()
+  .transform((v) => (v === '' ? undefined : v));
+
+export const envSchema = z.object({
+  NODE_ENV: z.string().default('development'),
+  PORT: z.coerce.number().int().positive().default(3000),
+  FRONTEND_BASE_URL: z.url().default('http://localhost:5173'),
+
+  DATABASE_URL: z.string().min(1),
+
+  JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters'),
+  JWT_EXPIRES_IN: z.string().default('7d'),
+  CUSTOMER_TOKEN_EXPIRES_IN: z.string().default('365d'),
+
+  DEFAULT_PHONE_COUNTRY_CODE: z
+    .string()
+    .regex(/^\d{1,3}$/)
+    .default('254'),
+
+  CARDANO_NETWORK: z.enum(Network).default(Network.PREPROD),
+  CHAIN_ANCHOR: z
+    .enum([CHAIN_ANCHOR_ADAPTERS.FAKE, CHAIN_ANCHOR_ADAPTERS.CARDANO])
+    .default(CHAIN_ANCHOR_ADAPTERS.FAKE),
+  BLOCKCHAIN_PROVIDER: z
+    .enum([
+      BLOCKCHAIN_PROVIDER_ADAPTERS.FAKE,
+      BLOCKCHAIN_PROVIDER_ADAPTERS.DEMETER,
+    ])
+    .default(BLOCKCHAIN_PROVIDER_ADAPTERS.FAKE),
+  FAKE_CHAIN_FAIL_RATE: z.coerce.number().min(0).max(1).default(0),
+  FAKE_CHAIN_FOUND_AFTER_MS: z.coerce.number().int().min(0).optional(),
+  PLATFORM_OWNER_SALT: optionalString,
+  DEMETER_API_URL: optionalString,
+  DEMETER_API_KEY: optionalString,
+
+  SEED_FIXTURE_PATH: optionalString,
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+export function validateEnv(raw: Record<string, unknown>): Env {
+  const result = envSchema.safeParse(raw);
+  if (!result.success) {
+    const problems = result.error.issues
+      .map((i) => `  - ${i.path.join('.')}: ${i.message}`)
+      .join('\n');
+    throw new Error(`Invalid environment configuration:\n${problems}`);
+  }
+  return result.data;
+}
