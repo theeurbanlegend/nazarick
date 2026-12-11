@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 import { config as loadDotenv } from "dotenv";
 import {
@@ -10,6 +11,7 @@ import {
 } from "@meshsdk/core";
 
 import { GiftCardContract } from "./contract.js";
+import type { LedgerDeployment } from "./ledger-chain.js";
 import { chainTime, ProtocolSettings, type SettingsDeployment } from "./settings.js";
 
 // Node-only helpers: reading configuration from the environment, persisting the
@@ -174,6 +176,36 @@ export function saveDeployment(
   path = DEPLOYMENT_FILE,
 ): void {
   writeFileSync(path, `${JSON.stringify(deployment, null, 2)}\n`);
+}
+
+/**
+ * A ledger's deployment record: the issuer's Settings, the ledger itself, and
+ * the transactions that made them. Public chain data only, so it is safe to
+ * commit; it is saved after each deploy step, so a failed deploy resumes.
+ */
+export type LedgerDeploymentRecord = {
+  network: string;
+  settings: SettingsDeployment;
+  ledger?: LedgerDeployment;
+  policyId?: string;
+  scriptAddress?: string;
+  txs: { settings: string; init?: string; referenceScript?: string };
+};
+
+/** Where a network's ledger deployment is recorded. A devnet's is not kept. */
+export function ledgerDeploymentFile(env: GiftCardEnv): string {
+  const name = env.provider.kind === "yaci" ? "devnet" : env.network;
+  return `deployments/ledger.${name}.json`;
+}
+
+export function loadLedgerDeployment(path: string): LedgerDeploymentRecord | null {
+  if (!existsSync(path)) return null;
+  return JSON.parse(readFileSync(path, "utf-8")) as LedgerDeploymentRecord;
+}
+
+export function saveLedgerDeployment(record: LedgerDeploymentRecord, path: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`);
 }
 
 /**

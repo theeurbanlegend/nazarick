@@ -200,6 +200,8 @@ Validity range: a checkpoint transaction is valid from `postedAt − 30 s` (roun
 3. A reference-script UTxO for the validator, at an issuer-controlled address (§8).
 4. README: thread-token policy ID, validator script hash and address, Settings NFT, genesis transaction hash.
 
+Done on preprod (11 Dec 2026) with `just -f cardano/off-chain/Justfile ledger-deploy`. The record is in `cardano/off-chain/deployments/ledger.preprod.json` and the IDs are in the root README. Settings `applyDelay` is 0: a delay would not stop someone holding the issuer key, who could rotate it anyway.
+
 ---
 
 ## 8. Costs

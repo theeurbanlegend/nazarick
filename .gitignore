@@ -37,3 +37,6 @@ node_modules/
 .DS_Store
 Thumbs.db
 tmp/
+
+# A devnet ledger deployment is throwaway; preprod and mainnet ones are kept.
+cardano/off-chain/deployments/ledger.devnet.json
