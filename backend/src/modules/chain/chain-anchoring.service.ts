@@ -1,24 +1,34 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { IsNull, LessThan, Not } from 'typeorm';
+import {
+  buildEventsTree,
+  buildStateTree,
+  EMPTY_ROOT,
+  headerHash,
+} from 'nazarick-off-chain/ledger';
+import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import {
   BLOCKCHAIN_PROVIDER,
   CHAIN,
   CHAIN_ANCHOR,
   CHAIN_ERROR_CODES,
+  CHECKPOINT,
 } from '../../common/constants';
 import {
   BlockchainProvider,
   TxRejectedError,
 } from '../../common/clients/chain/blockchain-provider.interface';
-import { ChainAnchor } from '../../common/clients/chain/chain-anchor.interface';
-import { ChainStatus } from '../../common/types/enums';
-import { ChainTransaction } from '../../database/entities';
+import {
+  ChainAnchor,
+  CheckpointHeader,
+} from '../../common/clients/chain/chain-anchor.interface';
+import { ChainStatus, EventType } from '../../common/types/enums';
+import { ChainTransaction, Checkpoint } from '../../database/entities';
 import {
   ChainTransactionRepository,
-  LoyaltyEventRepository,
+  CheckpointRepository,
 } from '../../database/repositories';
 import { AppConfig } from '../../config/app-config.service';
-import { holderRef } from './holder-ref';
+import { LedgerService } from '../ledger/ledger.service';
 
 class SubmitTimeoutError extends Error {}
 
@@ -32,180 +42,402 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   ]).finally(() => clearTimeout(timer));
 }
 
+export function headerOf(cp: Checkpoint): CheckpointHeader {
+  return {
+    epoch: cp.epoch,
+    prevHeaderHash: cp.prevHeaderHash,
+    stateRoot: cp.stateRoot,
+    eventsRoot: cp.eventsRoot,
+    attestationsRoot: cp.attestationsRoot,
+    postedAt: cp.postedAt,
+  };
+}
+
+const IN_FLIGHT = [ChainStatus.NOT_SUBMITTED, ChainStatus.PENDING];
+
+/**
+ * Commits the off-chain ledger to Cardano one checkpoint at a time
+ * (cardano/spec/ledger-checkpoints.md). Events wait until their checkpoint
+ * window ends, or until a redemption asks for an express checkpoint; each
+ * checkpoint spends the previous state UTxO, so the next one is only built
+ * once the one in flight has confirmed or failed.
+ */
 @Injectable()
 export class ChainAnchoringService {
   private readonly logger = new Logger(ChainAnchoringService.name);
+  private queue: Promise<unknown> = Promise.resolve();
+  private readonly expressWanted = new Set<string>();
 
   constructor(
     @Inject(CHAIN_ANCHOR) private readonly anchor: ChainAnchor,
     @Inject(BLOCKCHAIN_PROVIDER) private readonly provider: BlockchainProvider,
+    private readonly checkpoints: CheckpointRepository,
     private readonly chainTxs: ChainTransactionRepository,
-    private readonly events: LoyaltyEventRepository,
+    private readonly ledger: LedgerService,
+    private readonly dataSource: DataSource,
     private readonly config: AppConfig,
   ) {}
 
-  async submitNow(chainTxId: string): Promise<void> {
-    try {
-      const claimed = await this.claimForSubmission(chainTxId, new Date());
-      if (claimed) await this.submit(claimed);
-    } catch (error) {
-      this.logger.error(`Anchoring ${chainTxId} failed: ${String(error)}`);
-    }
+  /** One job tick: move the checkpoint in flight along, then commit the next one if it is due. */
+  runOnce(now = new Date()): Promise<void> {
+    return this.enqueue(async () => {
+      await this.advanceInFlight(now);
+      await this.commitIfDue(now);
+    });
   }
 
-  async retryUnsubmitted(now = new Date()): Promise<void> {
-    const due = await this.chainTxs.find({
-      where: [
-        { status: ChainStatus.NOT_SUBMITTED, lastAttemptAt: IsNull() },
-        {
-          status: ChainStatus.NOT_SUBMITTED,
-          lastAttemptAt: LessThan(
-            new Date(now.getTime() - CHAIN.RETRY_BACKOFF_MS),
-          ),
-        },
-      ],
-      order: { createdAt: 'ASC' },
-      take: CHAIN.JOB_BATCH_SIZE,
+  /** Commits whatever is waiting right away, unless a checkpoint is already in flight. */
+  commitNow(now = new Date()): Promise<void> {
+    return this.enqueue(async () => {
+      if (!(await this.inFlight())) await this.commit(now, []);
     });
-    for (const tx of due) {
-      const claimed = await this.claimForSubmission(tx.id, now);
-      if (claimed) await this.submit(claimed);
-    }
   }
 
-  async checkPending(now = new Date()): Promise<void> {
-    const pending = await this.chainTxs.find({
-      where: { status: ChainStatus.PENDING, txHash: Not(IsNull()) },
-      order: { submittedAt: 'ASC' },
-      take: CHAIN.JOB_BATCH_SIZE,
-    });
-    for (const tx of pending) {
-      try {
-        const status = await this.provider.getTxStatus(tx.txHash!);
-        if (status.found && status.confirmations >= CHAIN.CONFIRMATION_DEPTH) {
-          await this.transition(tx.id, ChainStatus.PENDING, {
-            status: ChainStatus.CONFIRMED,
-            confirmedAt: now,
-            errorCode: null,
-          });
-        } else if (
-          tx.submittedAt &&
-          now.getTime() - tx.submittedAt.getTime() > CHAIN.PENDING_TIMEOUT_MS
-        ) {
-          await this.transition(tx.id, ChainStatus.PENDING, {
-            status: ChainStatus.FAILED,
-            errorCode: CHAIN_ERROR_CODES.CONFIRMATION_TIMEOUT,
-          });
+  /**
+   * A redemption needs this membership's pending points: get them into a
+   * checkpoint as soon as the shop's allowance permits, and say how long the
+   * client should wait before trying again.
+   */
+  requestExpress(
+    businessId: string,
+    membershipId: string,
+    now = new Date(),
+  ): Promise<number> {
+    return this.enqueue(async () => {
+      const inFlight = await this.inFlight();
+      if ((await this.waitingEarns(membershipId)) === 0) {
+        return CHECKPOINT.EXPRESS_RETRY_AFTER_SECONDS;
+      }
+      if (!this.expressWanted.has(businessId)) {
+        const used = await this.expressUsedThisMonth(businessId, now);
+        if (used >= this.config.get('EXPRESS_CHECKPOINTS_PER_MONTH')) {
+          return this.secondsToNextWindow(now);
         }
-      } catch (error) {
-        this.logger.warn(
-          `Status check for ${tx.txHash} failed: ${String(error)}`,
-        );
+        this.expressWanted.add(businessId);
       }
+      if (inFlight) return 2 * CHECKPOINT.EXPRESS_RETRY_AFTER_SECONDS;
+      await this.commit(now, this.takeExpressWanted());
+      return CHECKPOINT.EXPRESS_RETRY_AFTER_SECONDS;
+    });
+  }
+
+  secondsToNextWindow(now = new Date()): number {
+    const windowMs = this.windowMs();
+    const next = (Math.floor(now.getTime() / windowMs) + 1) * windowMs;
+    return Math.max(1, Math.ceil((next - now.getTime()) / 1000));
+  }
+
+  // Builds, submissions and status changes all run here, one at a time in
+  // arrival order, so two callers can never build the same epoch.
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(task, task);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private windowMs(): number {
+    return this.config.get('CHECKPOINT_WINDOW_MINUTES') * CHECKPOINT.MINUTE_MS;
+  }
+
+  private inFlight(): Promise<Checkpoint | null> {
+    return this.checkpoints.findOne({ where: { status: In(IN_FLIGHT) } });
+  }
+
+  private takeExpressWanted(): string[] {
+    const ids = [...this.expressWanted];
+    this.expressWanted.clear();
+    return ids;
+  }
+
+  private waitingEarns(membershipId: string): Promise<number> {
+    return this.chainTxs
+      .createQueryBuilder('ct')
+      .innerJoin('ct.loyaltyEvent', 'e')
+      .where('e.membershipId = :membershipId', { membershipId })
+      .andWhere('e.type = :earn', { earn: EventType.EARN })
+      .andWhere('ct.status = :waiting', { waiting: ChainStatus.NOT_SUBMITTED })
+      .andWhere('ct.checkpointId IS NULL')
+      .getCount();
+  }
+
+  private expressUsedThisMonth(businessId: string, now: Date): Promise<number> {
+    const monthStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
+    );
+    return this.checkpoints
+      .createQueryBuilder('cp')
+      .where(':businessId = ANY(cp.expressBusinessIds)', { businessId })
+      .andWhere('cp.createdAt >= :monthStart', { monthStart })
+      .andWhere('cp.status <> :failed', { failed: ChainStatus.FAILED })
+      .getCount();
+  }
+
+  private async advanceInFlight(now: Date): Promise<void> {
+    const cp = await this.inFlight();
+    if (!cp) return;
+    if (cp.status === ChainStatus.PENDING)
+      return this.checkConfirmation(cp, now);
+    const due =
+      !cp.lastAttemptAt ||
+      cp.lastAttemptAt.getTime() < now.getTime() - CHAIN.RETRY_BACKOFF_MS;
+    if (due) await this.submit(cp, now);
+  }
+
+  private async commitIfDue(now: Date): Promise<void> {
+    if (await this.inFlight()) return;
+    const oldest = await this.chainTxs.findOne({
+      where: { status: ChainStatus.NOT_SUBMITTED, checkpointId: IsNull() },
+      order: { createdAt: 'ASC' },
+    });
+    if (!oldest) {
+      this.expressWanted.clear();
+      return;
+    }
+    const windowMs = this.windowMs();
+    const windowEnded =
+      Math.floor(now.getTime() / windowMs) >
+      Math.floor(oldest.createdAt.getTime() / windowMs);
+    if (this.expressWanted.size > 0 || windowEnded) {
+      await this.commit(now, this.takeExpressWanted());
     }
   }
 
-  // An atomic claim stops the request path and the background job from both
-  // submitting the same event.
-  private async claimForSubmission(
-    chainTxId: string,
-    now: Date,
-  ): Promise<ChainTransaction | null> {
-    const result = await this.chainTxs
-      .createQueryBuilder()
-      .update()
-      .set({
-        lastAttemptAt: now,
-        submitAttempts: () => 'submit_attempts + 1',
-      })
-      .where('id = :id', { id: chainTxId })
-      .andWhere('status = :status', { status: ChainStatus.NOT_SUBMITTED })
-      .andWhere('(last_attempt_at IS NULL OR last_attempt_at < :cutoff)', {
-        cutoff: new Date(now.getTime() - CHAIN.RETRY_BACKOFF_MS),
-      })
-      .returning('*')
-      .execute();
-    if (result.affected !== 1) return null;
-    return this.chainTxs.findOneBy({ id: chainTxId });
+  private async previousHeader(
+    manager: EntityManager,
+  ): Promise<CheckpointHeader> {
+    const last = await manager.findOne(Checkpoint, {
+      where: { status: ChainStatus.CONFIRMED },
+      order: { epoch: 'DESC' },
+    });
+    return last ? headerOf(last) : this.anchor.genesisHeader();
   }
 
-  private async submit(tx: ChainTransaction): Promise<void> {
+  private async commit(now: Date, expressBusinessIds: string[]): Promise<void> {
+    const cp = await this.dataSource.transaction(async (tx) => {
+      const waiting = await tx.find(ChainTransaction, {
+        where: { status: ChainStatus.NOT_SUBMITTED, checkpointId: IsNull() },
+        relations: { loyaltyEvent: true },
+      });
+      if (waiting.length === 0) return null;
+      const prev = await this.previousHeader(tx);
+      const events = await buildEventsTree(
+        waiting.map(({ loyaltyEvent: e }) => ({
+          eventId: e!.id,
+          type: e!.type,
+          membershipId: e!.membershipId,
+          pointsDelta: e!.pointsDelta,
+        })),
+      );
+      const created = await tx.save(
+        tx.create(Checkpoint, {
+          epoch: prev.epoch + 1,
+          prevHeaderHash: headerHash(prev),
+          stateRoot: EMPTY_ROOT,
+          eventsRoot: events.root,
+          attestationsRoot: EMPTY_ROOT,
+          postedAt: Math.max(now.getTime(), prev.postedAt + 1),
+          express: expressBusinessIds.length > 0,
+          expressBusinessIds,
+          network: this.config.get('CARDANO_NETWORK'),
+          status: ChainStatus.NOT_SUBMITTED,
+        }),
+      );
+      await tx.update(
+        ChainTransaction,
+        { id: In(waiting.map((ct) => ct.id)) },
+        { checkpointId: created.id },
+      );
+      const state = await buildStateTree(
+        await this.ledger.checkpointBalances(created.epoch, created.id, tx),
+      );
+      created.stateRoot = state.root;
+      await tx.update(
+        Checkpoint,
+        { id: created.id },
+        { stateRoot: state.root },
+      );
+      return created;
+    });
+    if (cp) await this.submit(cp, now);
+  }
+
+  private async submit(cp: Checkpoint, now: Date): Promise<void> {
+    cp.submitAttempts += 1;
+    cp.lastAttemptAt = now;
+    await this.checkpoints.update(
+      { id: cp.id },
+      { submitAttempts: cp.submitAttempts, lastAttemptAt: now },
+    );
     try {
-      // A previous attempt may have reached the chain even though we never saw the
-      // answer; resubmitting a rebuilt tx would then anchor the event twice.
-      if (tx.builtTxHash) {
-        const status = await this.provider.getTxStatus(tx.builtTxHash);
-        if (status.found) return this.markSubmitted(tx, tx.builtTxHash);
+      // A previous attempt may have reached the chain even though we never saw
+      // the answer; a rebuilt transaction would then be refused as a double spend.
+      if (cp.builtTxHash) {
+        const status = await this.provider.getTxStatus(cp.builtTxHash);
+        if (status.found)
+          return await this.markSubmitted(cp, cp.builtTxHash, now);
       }
-      if (!tx.txCbor) await this.build(tx);
+      if (!cp.txCbor) await this.build(cp, now);
       const { txHash } = await withTimeout(
-        this.provider.submitTx(tx.txCbor!),
+        this.provider.submitTx(cp.txCbor!),
         CHAIN.SUBMIT_TIMEOUT_MS,
       );
-      await this.markSubmitted(tx, txHash);
+      await this.markSubmitted(cp, txHash, now);
     } catch (error) {
-      await this.recordFailedAttempt(tx, error);
+      await this.recordFailedAttempt(cp, error, now);
     }
   }
 
-  private async build(tx: ChainTransaction): Promise<void> {
-    const event = await this.events.findOneByOrFail({ id: tx.loyaltyEventId });
-    const built = await this.anchor.buildAnchorTx([
-      {
-        eventId: event.id,
-        type: event.type,
-        pointsDelta: event.pointsDelta,
-        campaignRef: event.campaignId,
-        holderRef: holderRef(
-          this.config.get('PLATFORM_OWNER_SALT') ?? '',
-          event.customerId,
-        ),
-      },
-    ]);
-    tx.txCbor = built.txCbor;
-    tx.builtTxHash = built.txHash;
-    await this.chainTxs.update(
-      { id: tx.id },
-      { txCbor: built.txCbor, builtTxHash: built.txHash },
+  // Same epoch, events and roots; only posted_at moves, because it has to fall
+  // inside the new transaction's validity range.
+  private async build(cp: Checkpoint, now: Date): Promise<void> {
+    const prev = await this.previousHeader(this.dataSource.manager);
+    cp.postedAt = Math.max(now.getTime(), prev.postedAt + 1);
+    const built = await this.anchor.buildCheckpointTx(headerOf(cp));
+    cp.txCbor = built.txCbor;
+    cp.builtTxHash = built.txHash;
+    await this.checkpoints.update(
+      { id: cp.id },
+      { postedAt: cp.postedAt, txCbor: cp.txCbor, builtTxHash: cp.builtTxHash },
     );
   }
 
   private async markSubmitted(
-    tx: ChainTransaction,
+    cp: Checkpoint,
     txHash: string,
+    now: Date,
   ): Promise<void> {
-    await this.transition(tx.id, ChainStatus.NOT_SUBMITTED, {
-      status: ChainStatus.PENDING,
-      txHash,
-      submittedAt: new Date(),
-      errorCode: null,
+    await this.dataSource.transaction(async (tx) => {
+      await tx.update(
+        Checkpoint,
+        { id: cp.id, status: ChainStatus.NOT_SUBMITTED },
+        {
+          status: ChainStatus.PENDING,
+          txHash,
+          submittedAt: now,
+          errorCode: null,
+        },
+      );
+      await tx.update(
+        ChainTransaction,
+        { checkpointId: cp.id },
+        {
+          status: ChainStatus.PENDING,
+          txHash,
+          submittedAt: now,
+          errorCode: null,
+        },
+      );
     });
   }
 
   private async recordFailedAttempt(
-    tx: ChainTransaction,
+    cp: Checkpoint,
     error: unknown,
+    now: Date,
   ): Promise<void> {
     const rejected = error instanceof TxRejectedError;
     const errorCode = rejected
       ? CHAIN_ERROR_CODES.TX_REJECTED
       : CHAIN_ERROR_CODES.PROVIDER_UNAVAILABLE;
     this.logger.warn(
-      `Submission attempt ${tx.submitAttempts} for event ${tx.loyaltyEventId} failed: ${errorCode}`,
+      `Checkpoint ${cp.epoch} attempt ${cp.submitAttempts} failed: ${errorCode}`,
     );
-    const exhausted = tx.submitAttempts >= CHAIN.MAX_SUBMIT_ATTEMPTS;
-    await this.transition(tx.id, ChainStatus.NOT_SUBMITTED, {
-      ...(rejected ? { txCbor: null, builtTxHash: null } : {}),
-      ...(exhausted ? { status: ChainStatus.FAILED, errorCode } : {}),
+    if (cp.submitAttempts >= CHAIN.MAX_SUBMIT_ATTEMPTS) {
+      return this.fail(cp, errorCode, now);
+    }
+    await this.checkpoints.update(
+      { id: cp.id },
+      { errorCode, ...(rejected ? { txCbor: null, builtTxHash: null } : {}) },
+    );
+  }
+
+  private async checkConfirmation(cp: Checkpoint, now: Date): Promise<void> {
+    try {
+      const status = await this.provider.getTxStatus(cp.txHash!);
+      if (status.found && status.confirmations >= CHAIN.CONFIRMATION_DEPTH) {
+        return await this.confirm(cp, now);
+      }
+      const timedOut =
+        cp.submittedAt &&
+        now.getTime() - cp.submittedAt.getTime() > CHAIN.PENDING_TIMEOUT_MS;
+      if (timedOut) await this.resubmitLater(cp, now);
+    } catch (error) {
+      this.logger.warn(
+        `Status check for checkpoint ${cp.epoch} failed: ${String(error)}`,
+      );
+    }
+  }
+
+  private async confirm(cp: Checkpoint, now: Date): Promise<void> {
+    await this.dataSource.transaction(async (tx) => {
+      await tx.update(
+        Checkpoint,
+        { id: cp.id, status: ChainStatus.PENDING },
+        { status: ChainStatus.CONFIRMED, confirmedAt: now, errorCode: null },
+      );
+      await tx.update(
+        ChainTransaction,
+        { checkpointId: cp.id },
+        { status: ChainStatus.CONFIRMED, confirmedAt: now, errorCode: null },
+      );
     });
   }
 
-  private async transition(
-    id: string,
-    from: ChainStatus,
-    changes: Partial<ChainTransaction>,
+  // The transaction never showed up: rebuild it with the same epoch. The old
+  // hash is kept so a late landing is still recognised before resubmitting.
+  private async resubmitLater(cp: Checkpoint, now: Date): Promise<void> {
+    const errorCode = CHAIN_ERROR_CODES.CONFIRMATION_TIMEOUT;
+    if (cp.submitAttempts >= CHAIN.MAX_SUBMIT_ATTEMPTS) {
+      return this.fail(cp, errorCode, now);
+    }
+    await this.dataSource.transaction(async (tx) => {
+      await tx.update(
+        Checkpoint,
+        { id: cp.id, status: ChainStatus.PENDING },
+        {
+          status: ChainStatus.NOT_SUBMITTED,
+          txHash: null,
+          submittedAt: null,
+          txCbor: null,
+          errorCode,
+        },
+      );
+      await tx.update(
+        ChainTransaction,
+        { checkpointId: cp.id },
+        { status: ChainStatus.NOT_SUBMITTED, txHash: null, submittedAt: null },
+      );
+    });
+  }
+
+  // Giving up frees the epoch. Earned points in it are not credited (FAILED);
+  // redemptions and adjustments stay deducted and go back in the queue, so
+  // they are still recorded on-chain by a later checkpoint.
+  private async fail(
+    cp: Checkpoint,
+    errorCode: string,
+    now: Date,
   ): Promise<void> {
-    if (Object.keys(changes).length === 0) return;
-    await this.chainTxs.update({ id, status: from }, changes);
+    await this.dataSource.transaction(async (tx) => {
+      await tx.update(
+        Checkpoint,
+        { id: cp.id },
+        { status: ChainStatus.FAILED, errorCode, lastAttemptAt: now },
+      );
+      await tx.query(
+        `UPDATE chain_transactions ct
+         SET status = $2, error_code = $3, tx_hash = NULL, submitted_at = NULL
+         FROM loyalty_events e
+         WHERE e.id = ct.loyalty_event_id AND ct.checkpoint_id = $1 AND e.type = $4`,
+        [cp.id, ChainStatus.FAILED, errorCode, EventType.EARN],
+      );
+      await tx.query(
+        `UPDATE chain_transactions ct
+         SET status = $2, checkpoint_id = NULL, tx_hash = NULL, submitted_at = NULL
+         FROM loyalty_events e
+         WHERE e.id = ct.loyalty_event_id AND ct.checkpoint_id = $1 AND e.type <> $3`,
+        [cp.id, ChainStatus.NOT_SUBMITTED, EventType.EARN],
+      );
+    });
   }
 }

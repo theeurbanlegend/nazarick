@@ -41,8 +41,7 @@ export class ChainConfirmationJob
     if (this.running) return;
     this.running = true;
     try {
-      await this.anchoring.retryUnsubmitted(now);
-      await this.anchoring.checkPending(now);
+      await this.anchoring.runOnce(now);
     } catch (error) {
       this.logger.error(`Chain job failed: ${String(error)}`);
     } finally {

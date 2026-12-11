@@ -1,9 +1,12 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Param } from '@nestjs/common';
 import {
   CurrentCustomer,
   CustomerAuth,
 } from '../../common/decorators/auth.decorators';
-import { CustomerLoyalty } from '../../common/presenters/api-types';
+import {
+  BalanceProof,
+  CustomerLoyalty,
+} from '../../common/presenters/api-types';
 import { CustomerPrincipal } from '../../common/types/auth';
 import { CustomerService } from './customer.service';
 
@@ -17,5 +20,13 @@ export class CustomerController {
     @CurrentCustomer() customer: CustomerPrincipal,
   ): Promise<CustomerLoyalty> {
     return this.customers.loyalty(customer.customerId);
+  }
+
+  @Get('me/memberships/:membershipId/proof')
+  getBalanceProof(
+    @CurrentCustomer() customer: CustomerPrincipal,
+    @Param('membershipId') membershipId: string,
+  ): Promise<BalanceProof> {
+    return this.customers.balanceProof(customer.customerId, membershipId);
   }
 }

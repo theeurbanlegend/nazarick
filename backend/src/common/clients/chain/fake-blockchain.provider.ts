@@ -3,6 +3,7 @@ import {
   TxRejectedError,
   TxStatus,
 } from './blockchain-provider.interface';
+import { FakeTx } from './fake-chain.anchor';
 import { FakeChainState, sharedFakeChainState } from './fake-chain.state';
 
 export interface FakeBlockchainOptions {
@@ -28,10 +29,11 @@ export class FakeBlockchainProvider implements BlockchainProvider {
     if (this.random() < this.options.failRate) {
       return Promise.reject(new TxRejectedError('Simulated chain rejection'));
     }
-    const { txHash } = JSON.parse(
+    const { txHash, datums } = JSON.parse(
       Buffer.from(txCbor, 'hex').toString('utf8'),
-    ) as { txHash: string };
+    ) as FakeTx;
     this.state.submittedAt.set(txHash, this.now());
+    this.state.datums.set(txHash, datums);
     return Promise.resolve({ txHash });
   }
 
@@ -58,6 +60,11 @@ export class FakeBlockchainProvider implements BlockchainProvider {
       confirmations:
         1 + Math.floor((elapsed - this.options.foundAfterMs) / step),
     });
+  }
+
+  // Only transactions submitted in this process have datums to read back.
+  getInlineDatums(txHash: string): Promise<string[] | null> {
+    return Promise.resolve(this.state.datums.get(txHash) ?? null);
   }
 
   isAvailable(): Promise<boolean> {

@@ -112,6 +112,16 @@ export class DemeterBlockchainProvider implements BlockchainProvider {
     };
   }
 
+  async getInlineDatums(txHash: string): Promise<string[] | null> {
+    const utxos = await this.getJson<{
+      outputs: { inline_datum: string | null }[];
+    }>(`/txs/${txHash}/utxos`);
+    if (!utxos) return null;
+    return utxos.outputs
+      .map((o) => o.inline_datum)
+      .filter((d): d is string => typeof d === 'string');
+  }
+
   async isAvailable(): Promise<boolean> {
     try {
       const health = await this.getJson<{ is_healthy: boolean }>('/health');

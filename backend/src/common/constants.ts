@@ -28,6 +28,7 @@ export const ERROR_CODES = {
   CAMPAIGN_PAUSED: 'CAMPAIGN_PAUSED',
   CAMPAIGN_LOCKED: 'CAMPAIGN_LOCKED',
   INSUFFICIENT_POINTS: 'INSUFFICIENT_POINTS',
+  POINTS_CONFIRMING: 'POINTS_CONFIRMING',
   IDEMPOTENCY_CONFLICT: 'IDEMPOTENCY_CONFLICT',
   RATE_LIMITED: 'RATE_LIMITED',
   INTERNAL: 'INTERNAL',
@@ -85,11 +86,19 @@ export const CHAIN = {
   SUBMIT_TIMEOUT_MS: 5_000,
   MAX_SUBMIT_ATTEMPTS: 10,
   PENDING_TIMEOUT_MS: 10 * 60_000,
-  JOB_BATCH_SIZE: 50,
   JOB_NAME: 'chain-confirmation',
   RETRY_BACKOFF_MS: 10_000,
   PROVIDER_HTTP_TIMEOUT_MS: 8_000,
   PROVIDER_TIP_CACHE_MS: 5_000,
+} as const;
+
+export const CHECKPOINT = {
+  WINDOW_MINUTES: 60,
+  EXPRESS_PER_MONTH: 10,
+  // What a client is told to wait when its points ride a checkpoint already
+  // on its way: about one submission plus confirmation on preprod.
+  EXPRESS_RETRY_AFTER_SECONDS: 60,
+  MINUTE_MS: 60_000,
 } as const;
 
 export const CHAIN_ERROR_CODES = {

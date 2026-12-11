@@ -5,8 +5,8 @@ import {
   OVERVIEW_RECENT_EVENTS_LIMIT,
   PAGINATION,
 } from '../src/common/constants';
-import { ChainConfirmationJob } from '../src/modules/chain/chain-confirmation.job';
 import { API, createTestApp } from './support/app';
+import { checkpointAndConfirm } from './support/checkpoints';
 import { resetDatabase } from './support/db';
 import {
   bearer,
@@ -23,7 +23,7 @@ describe('Activity, overview and customer views', () => {
   let ctx: Awaited<ReturnType<typeof createTestApp>>;
   let merchant: Awaited<ReturnType<typeof registerMerchant>>;
 
-  const runJob = () => ctx.app.get(ChainConfirmationJob).runOnce();
+  const runJob = () => checkpointAndConfirm(ctx.app);
 
   const overview = async (token: string, campaignId?: string) => {
     const res = await ctx.http

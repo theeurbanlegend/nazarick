@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { CUSTOMER_RECENT_EVENTS_LIMIT } from '../../common/constants';
-import { unauthenticated } from '../../common/errors/app.exception';
-import { CustomerLoyalty } from '../../common/presenters/api-types';
+import { notFound, unauthenticated } from '../../common/errors/app.exception';
+import {
+  BalanceProof,
+  CustomerLoyalty,
+} from '../../common/presenters/api-types';
 import {
   presentCustomer,
   presentEvent,
@@ -12,6 +15,8 @@ import {
   CustomerRepository,
   MembershipRepository,
 } from '../../database/repositories';
+import { isUuid } from '../../common/util/cursor';
+import { CheckpointProofService } from '../chain/checkpoint-proof.service';
 import { LedgerService } from '../ledger/ledger.service';
 
 @Injectable()
@@ -20,6 +25,7 @@ export class CustomerService {
     private readonly customers: CustomerRepository,
     private readonly memberships: MembershipRepository,
     private readonly ledger: LedgerService,
+    private readonly proofs: CheckpointProofService,
   ) {}
 
   async loyalty(customerId: string): Promise<CustomerLoyalty> {
@@ -47,5 +53,23 @@ export class CustomerService {
       })),
       recentEvents: items.map(presentEvent),
     };
+  }
+
+  async balanceProof(
+    customerId: string,
+    membershipId: string,
+  ): Promise<BalanceProof> {
+    if (!isUuid(membershipId)) throw notFound('Membership');
+    const membership = await this.memberships.findOne({
+      where: { id: membershipId, customerId },
+      relations: { campaign: true },
+    });
+    if (!membership?.campaign) throw notFound('Membership');
+    const proof = await this.proofs.prove(
+      membership.campaign.businessId,
+      membership.id,
+    );
+    if (!proof) throw notFound('Confirmed balance proof');
+    return proof;
   }
 }

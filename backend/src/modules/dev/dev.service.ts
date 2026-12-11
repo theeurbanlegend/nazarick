@@ -208,7 +208,7 @@ export class DevService {
       return pendingTxIds;
     });
 
-    for (const id of toAnchor) await this.anchoring.submitNow(id);
+    if (toAnchor.length > 0) await this.anchoring.commitNow();
 
     return {
       merchantEmail: fixture.merchant.email,
@@ -235,7 +235,6 @@ export class DevService {
       txHash: randomBytes(SEED.TX_HASH_BYTES).toString('hex'),
       submittedAt: new Date(createdAt.getTime() + SEED.SUBMIT_DELAY_MS),
       confirmedAt: new Date(createdAt.getTime() + SEED.CONFIRM_DELAY_MS),
-      submitAttempts: 1,
     };
   }
 

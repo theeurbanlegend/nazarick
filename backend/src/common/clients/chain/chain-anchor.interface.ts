@@ -1,20 +1,16 @@
-import { EventType } from '../../types/enums';
+import type { CheckpointHeader } from 'nazarick-off-chain/ledger';
 
-/** What gets anchored for one loyalty event. Never carries personal data. */
-export interface AnchorPayload {
-  eventId: string;
-  type: EventType;
-  pointsDelta: number;
-  campaignRef: string;
-  holderRef: string;
-}
+export type { CheckpointHeader };
 
-export interface BuiltAnchorTx {
+export interface BuiltTx {
   txCbor: string;
   txHash: string;
 }
 
-/** Builds and signs the transaction that anchors loyalty events on-chain. */
+/** Builds and signs the transactions that checkpoint the ledger on-chain. */
 export interface ChainAnchor {
-  buildAnchorTx(events: AnchorPayload[]): Promise<BuiltAnchorTx>;
+  /** The header the state UTxO was initialised with; epoch 1 links to it. */
+  genesisHeader(): Promise<CheckpointHeader>;
+  /** Spends the current state UTxO and locks `header` as the new state. Roots only. */
+  buildCheckpointTx(header: CheckpointHeader): Promise<BuiltTx>;
 }

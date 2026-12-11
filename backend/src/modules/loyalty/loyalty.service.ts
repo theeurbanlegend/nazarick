@@ -109,7 +109,7 @@ export class LoyaltyService {
     this.assertActive(campaign);
     const points = this.pointsFor(campaign, dto.purchaseAmountKes);
 
-    const { event, chainTx } = await this.dataSource.transaction((tx) =>
+    const { event } = await this.dataSource.transaction((tx) =>
       this.recordEvent(tx, actor, membership, {
         type: EventType.EARN,
         pointsDelta: points,
@@ -120,7 +120,6 @@ export class LoyaltyService {
         purchaseReference: dto.purchaseReference ?? null,
       }),
     );
-    await this.anchoring.submitNow(chainTx.id);
 
     return {
       event: await this.eventView(event.id),
@@ -135,36 +134,46 @@ export class LoyaltyService {
     );
     this.assertActive(campaign);
 
-    const { event, chainTx, redemption } = await this.dataSource.transaction(
-      async (tx) => {
-        // Serialises redemptions per membership so two counters can't spend the same points.
-        await tx.findOne(Membership, {
-          where: { id: membership.id },
-          lock: { mode: 'pessimistic_write' },
-        });
-        const balance = await this.ledger.balance(membership.id, tx);
-        if (balance.spendable < campaign.rewardThreshold) {
-          throw this.insufficientPoints(balance, campaign.rewardThreshold);
+    const required = campaign.rewardThreshold;
+    const outcome = await this.dataSource.transaction(async (tx) => {
+      // Serialises redemptions per membership so two counters can't spend the same points.
+      await tx.findOne(Membership, {
+        where: { id: membership.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const balance = await this.ledger.balance(membership.id, tx);
+      if (balance.spendable < required) {
+        if (balance.spendable + balance.pending < required) {
+          throw this.insufficientPoints(balance, required);
         }
-        const recorded = await this.recordEvent(tx, actor, membership, {
-          type: EventType.REDEEM,
-          pointsDelta: -campaign.rewardThreshold,
-          purchaseAmountKes: null,
-          purchaseReference: null,
-        });
-        const redemption = await tx.save(
-          tx.create(Redemption, {
-            membershipId: membership.id,
-            campaignId: campaign.id,
-            loyaltyEventId: recorded.event.id,
-            rewardDescriptionSnapshot: campaign.rewardDescription,
-            redeemedBy: actor.userId,
-          }),
-        );
-        return { ...recorded, redemption };
-      },
-    );
-    await this.anchoring.submitNow(chainTx.id);
+        return { confirming: true as const, balance };
+      }
+      const recorded = await this.recordEvent(tx, actor, membership, {
+        type: EventType.REDEEM,
+        pointsDelta: -campaign.rewardThreshold,
+        purchaseAmountKes: null,
+        purchaseReference: null,
+      });
+      const redemption = await tx.save(
+        tx.create(Redemption, {
+          membershipId: membership.id,
+          campaignId: campaign.id,
+          loyaltyEventId: recorded.event.id,
+          rewardDescriptionSnapshot: campaign.rewardDescription,
+          redeemedBy: actor.userId,
+        }),
+      );
+      return { confirming: false as const, ...recorded, redemption };
+    });
+    if (outcome.confirming) {
+      // Outside the transaction: the membership lock must not wait on the chain.
+      const retryAfterSeconds = await this.anchoring.requestExpress(
+        actor.businessId,
+        membership.id,
+      );
+      throw this.pointsConfirming(outcome.balance, required, retryAfterSeconds);
+    }
+    const { event, redemption } = outcome;
 
     return {
       event: await this.eventView(event.id),
@@ -289,7 +298,24 @@ export class LoyaltyService {
     return new AppException(
       ERROR_CODES.INSUFFICIENT_POINTS,
       `Customer has ${balance.spendable} spendable points${confirming}; this reward needs ${required}.`,
-      { spendable: balance.spendable, required },
+      { spendable: balance.spendable, pending: balance.pending, required },
+    );
+  }
+
+  private pointsConfirming(
+    balance: { spendable: number; pending: number },
+    required: number,
+    retryAfterSeconds: number,
+  ): AppException {
+    return new AppException(
+      ERROR_CODES.POINTS_CONFIRMING,
+      `${required - balance.spendable} of the points this reward needs are still being recorded on Cardano.`,
+      {
+        spendable: balance.spendable,
+        pending: balance.pending,
+        required,
+        retryAfterSeconds,
+      },
     );
   }
 
