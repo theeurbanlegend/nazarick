@@ -8,6 +8,8 @@ import {
   createCampaign,
   joinCampaign,
   registerMerchant,
+  seedAndLoginAdmin,
+  setStatus,
 } from './support/fixtures';
 import { expectResponseToMatchContract } from './support/openapi-validator';
 
@@ -107,6 +109,17 @@ describe('Campaigns', () => {
         expect(res.body.error.details.field).toBe(field);
       },
     );
+
+    it('returns 400 for an unknown status filter', async () => {
+      const m = await registerMerchant(ctx.http);
+      const res = await ctx.http
+        .get(`${API}/campaigns?status=ARCHIVED`)
+        .set(bearer(m.token));
+      expectResponseToMatchContract(res, 'GET', '/campaigns');
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      expect(res.body.error.details.field).toBe('status');
+    });
 
     it('returns 401 without auth', async () => {
       const res = await ctx.http.post(`${API}/campaigns`).send(campaignBody());
@@ -379,6 +392,56 @@ describe('Campaigns', () => {
         .send({ status: 'PAUSED' });
       expectResponseToMatchContract(res, 'PATCH', route);
       expect(res.status).toBe(401);
+    });
+  });
+
+  describe('suspended merchant', () => {
+    it('can read but not change campaigns or the business profile', async () => {
+      const m = await registerMerchant(ctx.http);
+      const campaign = await createCampaign(ctx.http, m.token);
+      const admin = await seedAndLoginAdmin(ctx.http);
+      await setStatus(ctx.http, admin, m.business.id, 'SUSPENDED');
+
+      const writes = [
+        [
+          'POST',
+          '/campaigns',
+          ctx.http
+            .post(`${API}/campaigns`)
+            .set(bearer(m.token))
+            .send(campaignBody({ name: 'Mid-week Special' })),
+        ],
+        [
+          'PATCH',
+          '/campaigns/{campaignId}',
+          ctx.http
+            .patch(`${API}/campaigns/${campaign.id}`)
+            .set(bearer(m.token))
+            .send({ name: 'Renamed' }),
+        ],
+        [
+          'PUT',
+          '/business/profile',
+          ctx.http.put(`${API}/business/profile`).set(bearer(m.token)).send({
+            name: 'Renamed Business',
+            category: 'BARBERSHOP',
+            location: 'Kilimani, Nairobi',
+          }),
+        ],
+      ] as const;
+      for (const [method, path, request] of writes) {
+        const res = await request;
+        expectResponseToMatchContract(res, method, path);
+        expect(res.status).toBe(403);
+        expect(res.body.error.code).toBe(ERROR_CODES.MERCHANT_SUSPENDED);
+      }
+
+      const list = await ctx.http.get(`${API}/campaigns`).set(bearer(m.token));
+      expect(list.status).toBe(200);
+      const profile = await ctx.http
+        .get(`${API}/business/profile`)
+        .set(bearer(m.token));
+      expect(profile.status).toBe(200);
     });
   });
 });

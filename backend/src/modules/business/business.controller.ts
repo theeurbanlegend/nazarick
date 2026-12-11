@@ -1,5 +1,8 @@
 import { Body, Controller, Get, Put } from '@nestjs/common';
-import { CurrentMerchant } from '../../common/decorators/auth.decorators';
+import {
+  CurrentMerchant,
+  RequireActiveMerchant,
+} from '../../common/decorators/auth.decorators';
 import { Business } from '../../common/presenters/api-types';
 import { BusinessScopedPrincipal } from '../../common/types/auth';
 import { BusinessService } from './business.service';
@@ -17,6 +20,7 @@ export class BusinessController {
   }
 
   @Put('profile')
+  @RequireActiveMerchant()
   updateBusinessProfile(
     @CurrentMerchant() merchant: BusinessScopedPrincipal,
     @Body() dto: BusinessProfileDto,

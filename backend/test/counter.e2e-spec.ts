@@ -154,6 +154,15 @@ describe('Counter operations', () => {
       expect(res.body.memberships).toEqual([]);
     });
 
+    it('returns 400 without a code', async () => {
+      for (const code of [undefined, '']) {
+        const res = await lookup(ctx.http, merchant.token, code);
+        expect(res.status).toBe(400);
+        expect(res.body.error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+        expect(res.body.error.details.field).toBe('code');
+      }
+    });
+
     it('returns 404 for an unknown code', async () => {
       const res = await lookup(ctx.http, merchant.token, 'JP-ZZZZ');
       expect(res.status).toBe(404);

@@ -1,5 +1,13 @@
-import { IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
-import { LIMITS } from '../../../common/constants';
+import {
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import { LIMITS, UUID_PATTERN } from '../../../common/constants';
 import { PageQueryDto } from '../../../common/dto/page-query.dto';
 
 export class EarnRequestDto {
@@ -23,17 +31,17 @@ export class RedeemRequestDto {
 }
 
 export class LookupQueryDto {
-  @IsOptional()
-  @IsString()
-  code?: string;
+  @IsString({ message: 'code is required' })
+  @IsNotEmpty({ message: 'code is required' })
+  code!: string;
 }
 
 export class ListEventsQueryDto extends PageQueryDto {
   @IsOptional()
-  @IsString()
+  @Matches(UUID_PATTERN, { message: 'campaignId must be a campaign id' })
   campaignId?: string;
 
   @IsOptional()
-  @IsString()
+  @Matches(UUID_PATTERN, { message: 'membershipId must be a membership id' })
   membershipId?: string;
 }

@@ -169,20 +169,30 @@ describe('Activity, overview and customer views', () => {
       ).toBe(true);
     });
 
-    it('clamps a limit above the maximum instead of rejecting it', async () => {
+    it('accepts the maximum limit', async () => {
       const res = await listEvents(ctx.http, merchant.token, {
-        limit: PAGINATION.MAX_LIMIT * 10,
+        limit: PAGINATION.MAX_LIMIT,
       });
       expect(res.status).toBe(200);
       expect(res.body.items).toHaveLength(created.length);
     });
 
-    it('returns an empty page for a garbage cursor', async () => {
-      const res = await listEvents(ctx.http, merchant.token, {
-        cursor: 'not-a-real-cursor',
-      });
-      expect(res.status).toBe(200);
-      expect(res.body).toEqual({ items: [], nextCursor: null });
+    it.each([
+      [
+        'a limit above the maximum',
+        { limit: PAGINATION.MAX_LIMIT + 1 },
+        'limit',
+      ],
+      ['a zero limit', { limit: 0 }, 'limit'],
+      ['a non-numeric limit', { limit: 'ten' }, 'limit'],
+      ['a garbage cursor', { cursor: 'not-a-real-cursor' }, 'cursor'],
+      ['a non-uuid campaignId', { campaignId: 'cmp_1' }, 'campaignId'],
+      ['a non-uuid membershipId', { membershipId: 'mem_1' }, 'membershipId'],
+    ])('returns 400 VALIDATION_FAILED for %s', async (_label, query, field) => {
+      const res = await listEvents(ctx.http, merchant.token, query);
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      expect(res.body.error.details.field).toBe(field);
     });
 
     it("never includes another merchant's events", async () => {
@@ -463,15 +473,17 @@ describe('Activity, overview and customer views', () => {
       expect(seen).toHaveLength(3);
     });
 
-    it('clamps an oversized limit and tolerates a garbage cursor', async () => {
-      const big = await customersPage(merchant.token, {
-        limit: PAGINATION.MAX_LIMIT * 10,
-      });
-      expect(big.status).toBe(200);
-      expect(big.body.items).toHaveLength(3);
-      const garbage = await customersPage(merchant.token, { cursor: 'zzz' });
-      expect(garbage.status).toBe(200);
-      expect(garbage.body).toEqual({ items: [], nextCursor: null });
+    it('rejects an oversized limit, a garbage cursor and a non-uuid campaignId', async () => {
+      for (const [query, field] of [
+        [{ limit: PAGINATION.MAX_LIMIT + 1 }, 'limit'],
+        [{ cursor: 'zzz' }, 'cursor'],
+        [{ campaignId: 'not-a-campaign' }, 'campaignId'],
+      ] as const) {
+        const res = await customersPage(merchant.token, query);
+        expect(res.status).toBe(400);
+        expect(res.body.error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+        expect(res.body.error.details.field).toBe(field);
+      }
     });
 
     it("hides another merchant's customers", async () => {

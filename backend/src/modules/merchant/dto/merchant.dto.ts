@@ -1,4 +1,5 @@
-import { IsOptional, IsString } from 'class-validator';
+import { IsOptional, IsString, Matches } from 'class-validator';
+import { UUID_PATTERN } from '../../../common/constants';
 import { PageQueryDto } from '../../../common/dto/page-query.dto';
 
 export class OverviewQueryDto {
@@ -9,6 +10,6 @@ export class OverviewQueryDto {
 
 export class MemberListQueryDto extends PageQueryDto {
   @IsOptional()
-  @IsString()
+  @Matches(UUID_PATTERN, { message: 'campaignId must be a campaign id' })
   campaignId?: string;
 }

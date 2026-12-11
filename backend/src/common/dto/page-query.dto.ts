@@ -1,21 +1,42 @@
-import { Transform } from 'class-transformer';
-import { IsInt, IsOptional, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  ValidateBy,
+  ValidationOptions,
+} from 'class-validator';
 import { PAGINATION } from '../constants';
+import { decodeCursor } from '../util/cursor';
 
-// List operations document no 400 response, so paging input is clamped, not rejected.
-const clampLimit = ({ value }: { value: unknown }): number => {
-  const parsed = Number.parseInt(String(value ?? ''), 10);
-  if (!Number.isFinite(parsed)) return PAGINATION.DEFAULT_LIMIT;
-  return Math.min(Math.max(parsed, 1), PAGINATION.MAX_LIMIT);
-};
+export const IsPageCursor = (options?: ValidationOptions) =>
+  ValidateBy(
+    {
+      name: 'isPageCursor',
+      validator: {
+        validate: (value: unknown) =>
+          typeof value === 'string' &&
+          !(decodeCursor(value) && 'invalid' in decodeCursor(value)!),
+        defaultMessage: () => 'cursor is not a valid page cursor',
+      },
+    },
+    options,
+  );
 
 export class PageQueryDto {
   @IsOptional()
   @IsString()
+  @IsPageCursor()
   cursor?: string;
 
   @IsOptional()
-  @Transform(clampLimit)
-  @IsInt()
+  @Type(() => Number)
+  @IsInt({ message: 'limit must be a whole number' })
+  @Min(1, { message: `limit must be between 1 and ${PAGINATION.MAX_LIMIT}` })
+  @Max(PAGINATION.MAX_LIMIT, {
+    message: `limit must be between 1 and ${PAGINATION.MAX_LIMIT}`,
+  })
   limit: number = PAGINATION.DEFAULT_LIMIT;
 }

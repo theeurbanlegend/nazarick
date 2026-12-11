@@ -91,6 +91,8 @@ export class CampaignPatchDto {
 
 export class ListCampaignsQueryDto {
   @IsOptional()
-  @IsString()
-  status?: string;
+  @IsEnum(CampaignStatus, {
+    message: `status must be one of ${Object.values(CampaignStatus).join(', ')}`,
+  })
+  status?: CampaignStatus;
 }

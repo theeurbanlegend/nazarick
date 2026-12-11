@@ -107,16 +107,17 @@ describe('Admin and dev seed', () => {
       expect([...times].sort((a, b) => b - a)).toEqual(times);
     });
 
-    it('clamps an oversized limit and tolerates a garbage cursor', async () => {
+    it('rejects an oversized limit and a garbage cursor', async () => {
       await registerMerchant(ctx.http);
       const admin = await seedAndLoginAdmin(ctx.http);
       const big = await listMerchants(admin, {
-        limit: PAGINATION.MAX_LIMIT * 5,
+        limit: PAGINATION.MAX_LIMIT + 1,
       });
-      expect(big.status).toBe(200);
+      expect(big.status).toBe(400);
+      expect(big.body.error.details.field).toBe('limit');
       const garbage = await listMerchants(admin, { cursor: 'bogus' });
-      expect(garbage.status).toBe(200);
-      expect(garbage.body).toEqual({ items: [], nextCursor: null });
+      expect(garbage.status).toBe(400);
+      expect(garbage.body.error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
     });
 
     it('returns 403 for a merchant token', async () => {
@@ -233,6 +234,17 @@ describe('Admin and dev seed', () => {
       const anonymous = await ctx.http.get(`${API}/admin/chain-failures`);
       expectResponseToMatchContract(anonymous, 'GET', '/admin/chain-failures');
       expect(anonymous.status).toBe(401);
+    });
+
+    it('returns 400 for an invalid limit', async () => {
+      const admin = await seedAndLoginAdmin(ctx.http);
+      const res = await ctx.http
+        .get(`${API}/admin/chain-failures`)
+        .query({ limit: 0 })
+        .set(bearer(admin));
+      expectResponseToMatchContract(res, 'GET', '/admin/chain-failures');
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
     });
 
     it('is empty when nothing has failed', async () => {

@@ -7,7 +7,10 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { CurrentMerchant } from '../../common/decorators/auth.decorators';
+import {
+  CurrentMerchant,
+  RequireActiveMerchant,
+} from '../../common/decorators/auth.decorators';
 import { Campaign } from '../../common/presenters/api-types';
 import { BusinessScopedPrincipal } from '../../common/types/auth';
 import { CampaignsService } from './campaigns.service';
@@ -32,6 +35,7 @@ export class CampaignsController {
   }
 
   @Post()
+  @RequireActiveMerchant()
   createCampaign(
     @CurrentMerchant() merchant: BusinessScopedPrincipal,
     @Body() dto: CampaignInputDto,
@@ -48,6 +52,7 @@ export class CampaignsController {
   }
 
   @Patch(':campaignId')
+  @RequireActiveMerchant()
   updateCampaign(
     @CurrentMerchant() merchant: BusinessScopedPrincipal,
     @Param('campaignId') campaignId: string,

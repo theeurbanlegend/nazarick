@@ -31,7 +31,7 @@ export class LoyaltyController {
     @CurrentMerchant() merchant: BusinessScopedPrincipal,
     @Query() query: LookupQueryDto,
   ): Promise<LookupResult> {
-    return this.loyalty.lookup(merchant.businessId, query.code ?? '');
+    return this.loyalty.lookup(merchant.businessId, query.code);
   }
 
   @RequireActiveMerchant()
