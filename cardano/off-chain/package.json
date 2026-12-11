@@ -27,7 +27,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "deployments"
   ],
   "engines": {
     "node": ">=22"

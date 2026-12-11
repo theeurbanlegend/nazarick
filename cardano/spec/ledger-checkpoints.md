@@ -173,6 +173,11 @@ class LedgerCheckpoints {
   buildCheckpointTx(header: CheckpointHeader): Promise<BuiltTx>;   // throws StateMismatchError if header does not follow the on-chain one
 }
 
+// backend signer (node.ts, `nazarick-off-chain/node`): loads deployments/ledger.<network>.json,
+// checks the mnemonic is the Settings issuer, builds and signs; the backend submits
+createLedgerSigner(config: { network: "preview" | "preprod" | "mainnet"; demeterApiKey: string; mnemonic: string[] }): Promise<LedgerSigner>;
+type LedgerSigner = { issuerAddress: string; genesisHeader(): CheckpointHeader; buildCheckpointTx(header: CheckpointHeader): Promise<{ txCbor: string; txHash: string }> };
+
 // header (ledger-header.ts)
 genesisHeader(postedAt: number): CheckpointHeader;
 encodeHeaderDatum(h: CheckpointHeader): Buffer;      // Plutus-canonical CBOR, as serialise_data

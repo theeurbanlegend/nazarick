@@ -54,6 +54,7 @@ export const envSchema = z.object({
   DEMETER_API_KEY: optionalString,
   DEMETER_SUBMIT_API_URL: optionalString,
   DEMETER_SUBMIT_API_KEY: optionalString,
+  ISSUER_MNEMONIC: optionalString,
 
   SEED_FIXTURE_PATH: optionalString,
 });
@@ -69,6 +70,17 @@ const refinedEnvSchema = envSchema.superRefine((env, ctx) => {
       path: ['DEMETER_API_KEY'],
       message: `set DEMETER_API_KEY or DEMETER_API_URL when BLOCKCHAIN_PROVIDER=${BLOCKCHAIN_PROVIDER_ADAPTERS.DEMETER}`,
     });
+  }
+  if (env.CHAIN_ANCHOR === CHAIN_ANCHOR_ADAPTERS.CARDANO) {
+    for (const key of ['ISSUER_MNEMONIC', 'DEMETER_API_KEY'] as const) {
+      if (!env[key]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: `set ${key} when CHAIN_ANCHOR=${CHAIN_ANCHOR_ADAPTERS.CARDANO}`,
+        });
+      }
+    }
   }
 });
 
