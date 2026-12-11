@@ -2,7 +2,7 @@
 # JiraniPoints smoke test: the demo flow as API calls. See docs/api/BUILDMAP.md §8.
 # Usage: PW=<test password> B=<base url> [WAIT_CONFIRM=0 for the Prism mock] bash docs/api/smoke.sh
 set -u
-B=${B:-http://localhost:3000/api/v1}
+B=${B:-http://localhost:8080/api/v1}
 PW=${PW:?set PW to any test password, 8+ characters}
 uuid() { python3 -c 'import uuid;print(uuid.uuid4())'; }
 
