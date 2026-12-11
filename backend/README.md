@@ -6,7 +6,7 @@ Conventions: [`docs/api/CONVENTIONS.md`](../docs/api/CONVENTIONS.md).
 ## Run it
 
 ```bash
-cp .env.example .env          # then set JWT_SECRET (and PLATFORM_OWNER_SALT) to long random values
+cp .env.example .env          # then set JWT_SECRET to a long random value
 just -f backend/Justfile dev  # starts Postgres (docker compose), runs migrations, starts the API on :3000
 ```
 

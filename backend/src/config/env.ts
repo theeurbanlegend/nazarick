@@ -49,7 +49,6 @@ export const envSchema = z.object({
   ),
   FAKE_CHAIN_FAIL_RATE: z.coerce.number().min(0).max(1).default(0),
   FAKE_CHAIN_FOUND_AFTER_MS: z.coerce.number().int().min(0).optional(),
-  PLATFORM_OWNER_SALT: optionalString,
   DEMETER_API_URL: optionalString,
   DEMETER_API_KEY: optionalString,
   DEMETER_SUBMIT_API_URL: optionalString,
