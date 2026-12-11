@@ -98,6 +98,6 @@ Rule: the locked UTxO can be spent only if the same transaction burns exactly
 
 ## Implementation
 
-- Validators: `on-chain/` (Aiken).
-- Transactions: `off-chain/` (MeshJS).
-- Compiled validators: `blueprint/plutus.json` (CIP-57 blueprint).
+- Validators: `cardano/on-chain/` (Aiken).
+- Transactions: `cardano/off-chain/` (MeshJS).
+- Compiled validators: `cardano/blueprint/plutus.json` (CIP-57 blueprint).

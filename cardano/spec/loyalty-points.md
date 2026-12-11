@@ -77,7 +77,7 @@ TODO: one passing test per allowed shape (T0–T3) and **one failing test per fo
 
 ## 7. Off-chain interface (used by the backend's chain adapter)
 
-Exported from the `off-chain/` package (names to confirm in this spec before implementing):
+Exported from the `cardano/off-chain/` package (names to confirm in this spec before implementing):
 
 ```ts
 ownerCredential(salt: string, customerId: string): string          // placeholder stake key hash (hex)

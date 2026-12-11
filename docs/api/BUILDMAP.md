@@ -255,7 +255,7 @@ Two-person team: who picks up which track is agreed over messaging as you go.
 | Track | Branch |
 |---|---|
 | Contract (`docs/api/openapi.yaml`) | `main`, via `contract/*` PRs |
-| Backend API, database, idempotency, chain adapters **and the CIP-113 module** (`on-chain/`, `off-chain/`, `spec/loyalty-points.md`; milestones C0–C3 in AGENT_BUILDMAP §3) | `feat/backend` |
+| Backend API, database, idempotency, chain adapters **and the CIP-113 module** (`cardano/on-chain/`, `cardano/off-chain/`, `cardano/spec/loyalty-points.md`; milestones C0–C3 in AGENT_BUILDMAP §3) | `feat/backend` |
 | Frontend app, API abstraction, QR scan/render | `feat/frontend` |
 | Demo data, README, pitch | `main` |
 
@@ -263,5 +263,5 @@ Two-person team: who picks up which track is agreed over messaging as you go.
 - ~~Ledger (a) or (b)~~ **Decided: (b)**, earned points spendable only after chain confirmation. No contract shape change; the field descriptions in `openapi.yaml` were updated.
 - ~~Customer identifier~~ **Decided: email or phone, required at join** (the contract now requires `contact`). The demo uses pre-seeded data from `POST /dev/seed`; `customerCode` stays as the QR and counter lookup code.
 - ~~One or many campaigns~~ **Decided: multiple per business, no tier limits enforced** in the proof of concept.
-- ~~Chain model~~ **Decided: CIP-113 programmable points**, built with ContractsLibrary's CIP-113 helpers plus a fork of the Event-triggered assets module structure. It affects only the chain adapters and the `on-chain/` module, not the API.
+- ~~Chain model~~ **Decided: CIP-113 programmable points**, built with ContractsLibrary's CIP-113 helpers plus a fork of the Event-triggered assets module structure. It affects only the chain adapters and the `cardano/on-chain/` module, not the API.
 - ~~Custody~~ **Decided: keyless placeholder owners.** Each customer's tokens sit under `blake2b_224(PLATFORM_OWNER_SALT ‖ customerId)`, with no private key. The merchant can only mint (earn), burn (redeem) or transfer to the customer's own wallet (v2 claim). No contract change in v1; the v2 claim adds endpoints (see the PRD's "Customer v2").
