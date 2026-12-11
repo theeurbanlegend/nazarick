@@ -5,7 +5,7 @@ import {
   EMPTY_ROOT,
   headerHash,
 } from 'nazarick-off-chain/ledger';
-import { DataSource, EntityManager, In, IsNull } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Not } from 'typeorm';
 import {
   BLOCKCHAIN_PROVIDER,
   CHAIN,
@@ -69,6 +69,13 @@ function sameCheckpoint(a: CheckpointHeader, b: CheckpointHeader): boolean {
 }
 
 const IN_FLIGHT = [ChainStatus.NOT_SUBMITTED, ChainStatus.PENDING];
+
+type BuildOutcome =
+  | { kind: 'built' }
+  // A transaction for this checkpoint is already on the chain.
+  | { kind: 'landed'; txHash: string }
+  // A rolled-back checkpoint has to go first; this one was set aside.
+  | { kind: 'superseded' };
 
 /**
  * Commits the off-chain ledger to Cardano one checkpoint at a time
@@ -217,13 +224,17 @@ export class ChainAnchoringService {
     }
   }
 
-  private async previousHeader(
-    manager: EntityManager,
-  ): Promise<CheckpointHeader> {
-    const last = await manager.findOne(Checkpoint, {
+  private lastConfirmed(manager: EntityManager): Promise<Checkpoint | null> {
+    return manager.findOne(Checkpoint, {
       where: { status: ChainStatus.CONFIRMED },
       order: { epoch: 'DESC' },
     });
+  }
+
+  private async previousHeader(
+    manager: EntityManager,
+  ): Promise<CheckpointHeader> {
+    const last = await this.lastConfirmed(manager);
     return last ? headerOf(last) : this.anchor.genesisHeader();
   }
 
@@ -292,8 +303,11 @@ export class ChainAnchoringService {
           return await this.markSubmitted(cp, cp.builtTxHash, now);
       }
       if (!cp.txCbor) {
-        const landed = await this.build(cp, now);
-        if (landed) return await this.markSubmitted(cp, landed, now);
+        const outcome = await this.build(cp, now);
+        if (outcome.kind === 'landed') {
+          return await this.markSubmitted(cp, outcome.txHash, now);
+        }
+        if (outcome.kind === 'superseded') return;
       }
       const { txHash } = await withTimeout(
         this.provider.submitTx(cp.txCbor!),
@@ -309,13 +323,16 @@ export class ChainAnchoringService {
   }
 
   // Same epoch, events and roots; only posted_at moves, because it has to fall
-  // inside the new transaction's validity range. Returns the hash of a
-  // transaction already on chain for this checkpoint, if there is one.
-  private async build(cp: Checkpoint, now: Date): Promise<string | null> {
+  // inside the new transaction's validity range.
+  private async build(cp: Checkpoint, now: Date): Promise<BuildOutcome> {
     const head = await this.anchor.chainHead();
     if (head) {
-      if (sameCheckpoint(head.header, headerOf(cp))) return head.txHash;
-      await this.followChain(cp, head);
+      if (sameCheckpoint(head.header, headerOf(cp))) {
+        return { kind: 'landed', txHash: head.txHash };
+      }
+      if ((await this.followChain(cp, head)) === 'rolled-back') {
+        return { kind: 'superseded' };
+      }
     }
     const prev = await this.previousHeader(this.dataSource.manager);
     cp.postedAt = Math.max(now.getTime(), prev.postedAt + 1);
@@ -326,23 +343,37 @@ export class ChainAnchoringService {
       { id: cp.id },
       { postedAt: cp.postedAt, txCbor: cp.txCbor, builtTxHash: cp.builtTxHash },
     );
-    return null;
+    return { kind: 'built' };
   }
 
   // The chain, not this database, decides which checkpoint comes next. When
   // the chain is ahead (a lost or restored database, or a new instance on an
   // existing ledger), its head is recorded as an adopted checkpoint and this
   // one is renumbered to follow it. Its roots stay valid, because the adopted
-  // checkpoint carries no events here. When the chain is behind or disagrees,
-  // nothing is built until someone looks.
-  private async followChain(cp: Checkpoint, head: ChainHead): Promise<void> {
-    const local = await this.previousHeader(this.dataSource.manager);
+  // checkpoint carries no events here. When the chain lost our latest
+  // checkpoint to a rollback, that one is posted again first. Otherwise, when
+  // the chain is behind or disagrees, nothing is built until someone looks.
+  private async followChain(
+    cp: Checkpoint,
+    head: ChainHead,
+  ): Promise<'in-step' | 'adopted' | 'rolled-back'> {
+    const last = await this.lastConfirmed(this.dataSource.manager);
+    const local = last ? headerOf(last) : await this.anchor.genesisHeader();
     const { header } = head;
     if (
       header.epoch === local.epoch &&
       headerHash(header) === headerHash(local)
     ) {
-      return;
+      return 'in-step';
+    }
+    if (
+      last &&
+      !last.adopted &&
+      header.epoch === last.epoch - 1 &&
+      last.prevHeaderHash === headerHash(header)
+    ) {
+      await this.repostRolledBack(last, cp);
+      return 'rolled-back';
     }
     if (header.epoch <= local.epoch) {
       throw new LedgerDivergedError(
@@ -374,10 +405,50 @@ export class ChainAnchoringService {
         }),
       );
     });
+    return 'adopted';
+  }
+
+  // The chain dropped `lost`, which was confirmed at our depth: it goes back to
+  // NOT_SUBMITTED, to be posted again with the same epoch and roots. Its events
+  // stay confirmed. `waiting` was built on top of it, so it is set aside and its
+  // events return to the queue. If the old transaction lands after all, it
+  // shows up as the chain head and is recognised there.
+  private async repostRolledBack(
+    lost: Checkpoint,
+    waiting: Checkpoint,
+  ): Promise<void> {
+    const errorCode = CHAIN_ERROR_CODES.ROLLED_BACK;
+    this.logger.error(
+      `Checkpoint ${lost.epoch} (${lost.txHash}) was rolled back off the chain: posting it again`,
+    );
+    await this.dataSource.transaction(async (tx) => {
+      await tx.update(
+        Checkpoint,
+        { id: waiting.id },
+        { status: ChainStatus.FAILED, errorCode },
+      );
+      await this.releaseEvents(tx, waiting.id, errorCode);
+      await tx.update(
+        Checkpoint,
+        { id: lost.id },
+        {
+          status: ChainStatus.NOT_SUBMITTED,
+          txHash: null,
+          txCbor: null,
+          builtTxHash: null,
+          submittedAt: null,
+          confirmedAt: null,
+          submitAttempts: 0,
+          lastAttemptAt: null,
+          errorCode,
+        },
+      );
+    });
   }
 
   // Not the transaction's fault, so it does not count as an attempt: retrying
-  // cannot help, and giving up would fail the customers' earns.
+  // cannot help, and giving up would only requeue the events into a checkpoint
+  // that diverges the same way.
   private async holdDiverged(
     cp: Checkpoint,
     error: LedgerDivergedError,
@@ -411,13 +482,20 @@ export class ChainAnchoringService {
       );
       await tx.update(
         ChainTransaction,
-        { checkpointId: cp.id },
+        { checkpointId: cp.id, status: Not(ChainStatus.CONFIRMED) },
         {
           status: ChainStatus.PENDING,
           txHash,
           submittedAt: now,
           errorCode: null,
         },
+      );
+      // A checkpoint posted again after a rollback keeps its events confirmed:
+      // their points may already be spent, and the roots it commits are the same.
+      await tx.update(
+        ChainTransaction,
+        { checkpointId: cp.id, status: ChainStatus.CONFIRMED },
+        { txHash, submittedAt: now },
       );
     });
   }
@@ -502,34 +580,43 @@ export class ChainAnchoringService {
     });
   }
 
-  // Giving up frees the epoch. Earned points in it are not credited (FAILED);
-  // redemptions and adjustments stay deducted and go back in the queue, so
-  // they are still recorded on-chain by a later checkpoint.
+  // Giving up frees the epoch. A checkpoint never fails because of its events
+  // (the validator does not read the roots), so all of them, earns included,
+  // go back in the queue for a later checkpoint, keeping the error code so the
+  // failure stays visible until they confirm.
   private async fail(
     cp: Checkpoint,
     errorCode: string,
     now: Date,
   ): Promise<void> {
+    this.logger.error(
+      `Checkpoint ${cp.epoch} gave up after ${cp.submitAttempts} attempts (${errorCode}); its events go back in the queue`,
+    );
     await this.dataSource.transaction(async (tx) => {
       await tx.update(
         Checkpoint,
         { id: cp.id },
         { status: ChainStatus.FAILED, errorCode, lastAttemptAt: now },
       );
-      await tx.query(
-        `UPDATE chain_transactions ct
-         SET status = $2, error_code = $3, tx_hash = NULL, submitted_at = NULL
-         FROM loyalty_events e
-         WHERE e.id = ct.loyalty_event_id AND ct.checkpoint_id = $1 AND e.type = $4`,
-        [cp.id, ChainStatus.FAILED, errorCode, EventType.EARN],
-      );
-      await tx.query(
-        `UPDATE chain_transactions ct
-         SET status = $2, checkpoint_id = NULL, tx_hash = NULL, submitted_at = NULL
-         FROM loyalty_events e
-         WHERE e.id = ct.loyalty_event_id AND ct.checkpoint_id = $1 AND e.type <> $3`,
-        [cp.id, ChainStatus.NOT_SUBMITTED, EventType.EARN],
-      );
+      await this.releaseEvents(tx, cp.id, errorCode);
     });
+  }
+
+  private releaseEvents(
+    tx: EntityManager,
+    checkpointId: string,
+    errorCode: string,
+  ): Promise<unknown> {
+    return tx.update(
+      ChainTransaction,
+      { checkpointId },
+      {
+        status: ChainStatus.NOT_SUBMITTED,
+        checkpointId: null,
+        txHash: null,
+        submittedAt: null,
+        errorCode,
+      },
+    );
   }
 }

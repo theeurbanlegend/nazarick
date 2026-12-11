@@ -126,11 +126,10 @@ Before building a checkpoint, the backend reads the live state UTxO (`ChainAncho
 | Same epoch, same header hash | Builds the next checkpoint as usual |
 | Same content as the checkpoint being built (only `posted_at` differs) | That checkpoint already landed from an attempt whose hash was lost: it is recorded as submitted with the on-chain hash |
 | Chain ahead (a lost or restored database, or a new instance on an existing ledger) | **Adopts** the head: records it as a confirmed checkpoint with `adopted = true`, and renumbers the pending checkpoint to follow it. Its roots are unchanged, because the adopted checkpoint carries no events in this database |
-| Chain behind, or a different header at the same epoch | **Holds** with `LEDGER_DIVERGED` and logs an error. The hold is not counted as an attempt, so no earns are failed. Following could link onto history the operator does not control: a wrong network, a wrong deployment record, or a second instance writing to the same ledger |
+| Exactly one epoch behind, at the header our latest confirmed checkpoint links to | A **rollback** dropped that checkpoint after we counted it confirmed. It goes back to `NOT_SUBMITTED` (`ROLLED_BACK`) and is posted again with the same epoch and roots; its events stay confirmed, because their points may already be spent. The checkpoint built on top of it is set aside and its events go back in the queue |
+| Chain behind otherwise, or a different header at the same epoch | **Holds** with `LEDGER_DIVERGED` and logs an error. The hold is not counted as an attempt, so no earns are failed. Following could link onto history the operator does not control: a wrong network, a wrong deployment record, or a second instance writing to the same ledger |
 
 The chain holds roots only, so adoption restores the header chain, not balances. Balances from before come back only with a database backup. No proof is served while the latest confirmed checkpoint is an adopted one, because its state root cannot be rebuilt here; proofs resume with the instance's first own checkpoint.
-
-Known gap: a chain rollback after a checkpoint is marked confirmed (confirmation depth 1) also shows up as "chain behind" and holds; it is not re-posted automatically.
 
 Proven on preprod (11 Dec 2026): a reset database adopted epoch 1 and posted epoch 2; the proof was verified against the on-chain root.
 

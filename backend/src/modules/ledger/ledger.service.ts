@@ -15,6 +15,8 @@ export interface EventFilter {
   membershipId?: string;
   eventId?: string;
   chainStatus?: ChainStatus;
+  /** Events whose chain submission failed and that have not confirmed since. */
+  chainFailed?: boolean;
 }
 
 interface BalanceRow {
@@ -143,6 +145,12 @@ export class LedgerService {
       qb.andWhere('e.membershipId = :membershipId', filter);
     }
     if (filter.chainStatus) qb.andWhere('ct.status = :chainStatus', filter);
+    if (filter.chainFailed) {
+      qb.andWhere('ct.errorCode IS NOT NULL').andWhere(
+        'ct.status <> :confirmed',
+        { confirmed: ChainStatus.CONFIRMED },
+      );
+    }
     if (decoded) {
       qb.andWhere(
         '(e.createdAt, e.id) < (SELECT a.created_at, a.id FROM loyalty_events a WHERE a.id = :cursorId)',

@@ -403,7 +403,7 @@ describe('Ledger checkpoints', () => {
         }
       };
 
-      it('fails the checkpoint and its earns, frees the epoch and requeues redemptions', async () => {
+      it('fails the checkpoint, frees the epoch and requeues all its events', async () => {
         for (let i = 0; i < 3; i++) await earnOnce();
         await checkpointAndConfirm(ctx.app);
         const earned = await earnOnce();
@@ -425,14 +425,14 @@ describe('Ledger checkpoints', () => {
           errorCode: CHAIN_ERROR_CODES.TX_REJECTED,
         });
         expect((await event(earned)).chainTx).toMatchObject({
-          status: 'FAILED',
+          status: 'NOT_SUBMITTED',
           errorCode: CHAIN_ERROR_CODES.TX_REJECTED,
           txHash: null,
         });
         expect((await event(redeemed.body.event.id)).chainTx.status).toBe(
           'NOT_SUBMITTED',
         );
-        expect(await balance()).toEqual({ total: 0, pending: 0, spendable: 0 });
+        expect(await balance()).toEqual({ total: 1, pending: 1, spendable: 0 });
 
         jest.restoreAllMocks();
         const later = afterBackoff(at, CHAIN.MAX_SUBMIT_ATTEMPTS + 1);
@@ -446,6 +446,11 @@ describe('Ledger checkpoints', () => {
         expect((await event(redeemed.body.event.id)).chainTx.status).toBe(
           'CONFIRMED',
         );
+        expect((await event(earned)).chainTx).toMatchObject({
+          status: 'CONFIRMED',
+          errorCode: null,
+        });
+        expect(await balance()).toEqual({ total: 1, pending: 0, spendable: 1 });
       });
 
       it('reports PROVIDER_UNAVAILABLE when the provider is down', async () => {
@@ -456,12 +461,12 @@ describe('Ledger checkpoints', () => {
         await job().runOnce(at);
         await exhaust(at);
         expect((await event(id)).chainTx).toMatchObject({
-          status: 'FAILED',
+          status: 'NOT_SUBMITTED',
           errorCode: CHAIN_ERROR_CODES.PROVIDER_UNAVAILABLE,
         });
       });
 
-      it('shows failed earns to admins, merchants and the customer without credit', async () => {
+      it('shows requeued earns as failures to admins and merchants until they confirm', async () => {
         await earnOnce();
         await checkpointAndConfirm(ctx.app);
         const failedId = await earnOnce();
@@ -486,7 +491,7 @@ describe('Ledger checkpoints', () => {
           failed: 1,
           confirmed: 1,
         });
-        expect(overview.body.pointsIssued).toBe(1);
+        expect(overview.body.pointsIssued).toBe(2);
 
         const me = await ctx.http
           .get(`${API}/customer/me`)
@@ -494,13 +499,25 @@ describe('Ledger checkpoints', () => {
         expectResponseToMatchContract(me, 'GET', '/customer/me');
         expect(me.body.recentEvents[0]).toMatchObject({
           id: failedId,
-          chainTx: { status: 'FAILED' },
+          chainTx: {
+            status: 'NOT_SUBMITTED',
+            errorCode: CHAIN_ERROR_CODES.TX_REJECTED,
+          },
         });
         expect(me.body.memberships[0].membership.balance).toEqual({
-          total: 1,
-          pending: 0,
+          total: 2,
+          pending: 1,
           spendable: 1,
         });
+
+        jest.restoreAllMocks();
+        const later = afterBackoff(at, CHAIN.MAX_SUBMIT_ATTEMPTS + 1);
+        await job().runOnce(later);
+        await job().runOnce(later);
+        const after = await ctx.http
+          .get(`${API}/admin/chain-failures`)
+          .set(bearer(admin));
+        expect(after.body.items).toEqual([]);
       });
     });
   });
@@ -583,6 +600,47 @@ describe('Ledger checkpoints', () => {
       ]);
     });
 
+    it('posts a confirmed checkpoint again when a rollback dropped it', async () => {
+      chainAt(genesisHeader(0));
+      const first = await earnOnce();
+      await checkpointAndConfirm(ctx.app);
+      const [lost] = await allCheckpoints();
+      const dropped = lost.txHash;
+      chainAt(genesisHeader(0));
+
+      const second = await earnOnce();
+      const at = windowsLater(ctx.app, 2);
+      await job().runOnce(at);
+      expect(
+        await checkpoints().findOneByOrFail({ id: lost.id }),
+      ).toMatchObject({
+        status: ChainStatus.NOT_SUBMITTED,
+        errorCode: CHAIN_ERROR_CODES.ROLLED_BACK,
+      });
+      expect((await event(first)).chainTx.status).toBe('CONFIRMED');
+      expect(await balance()).toEqual({ total: 2, pending: 1, spendable: 1 });
+
+      for (let n = 1; n <= 3; n++) {
+        await job().runOnce(afterBackoff(at, n));
+      }
+      const reposted = await checkpoints().findOneByOrFail({ id: lost.id });
+      expect(reposted).toMatchObject({
+        epoch: 1,
+        status: ChainStatus.CONFIRMED,
+      });
+      expect(reposted.txHash).not.toBe(dropped);
+      expect(reposted.stateRoot).toBe(lost.stateRoot);
+      expect((await event(first)).chainTx.txHash).toBe(reposted.txHash);
+
+      const next = await checkpoints().findOneByOrFail({
+        epoch: 2,
+        status: ChainStatus.CONFIRMED,
+      });
+      expect(next.prevHeaderHash).toBe(headerHash(headerOf(reposted)));
+      expect((await event(second)).chainTx.status).toBe('CONFIRMED');
+      expect(await balance()).toEqual({ total: 2, pending: 0, spendable: 2 });
+    });
+
     const holdsWithoutFailing = async (from: Date, earnId: string) => {
       for (let n = 1; n <= CHAIN.MAX_SUBMIT_ATTEMPTS + 1; n++) {
         await job().runOnce(afterBackoff(from, n));
@@ -599,7 +657,7 @@ describe('Ledger checkpoints', () => {
     it('holds, without failing earns, when the chain is behind this database', async () => {
       await earnOnce();
       await checkpointAndConfirm(ctx.app);
-      chainAt(genesisHeader(0));
+      chainAt(elsewhere(0));
       const id = await earnOnce();
       const at = windowsLater(ctx.app, 2);
       await job().runOnce(at);
