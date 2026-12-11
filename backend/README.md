@@ -30,6 +30,6 @@ The request submits it before responding; a background job resubmits and confirm
 | Variable | Values |
 |---|---|
 | `CHAIN_ANCHOR` | `fake` (built-in); `cardano` (planned) |
-| `BLOCKCHAIN_PROVIDER` | `fake` (built-in); `demeter` (planned) |
+| `BLOCKCHAIN_PROVIDER` | `fake` (built-in) or `demeter` (Blockfrost-compatible API; needs `DEMETER_API_KEY` or `DEMETER_API_URL`, optional `DEMETER_SUBMIT_API_URL`/`DEMETER_SUBMIT_API_KEY`) |
 | `FAKE_CHAIN_FAIL_RATE` | 0–1, share of fake submissions that are rejected |
 | `FAKE_CHAIN_FOUND_AFTER_MS` | how long the fake chain takes to see a transaction (default 10 s) |

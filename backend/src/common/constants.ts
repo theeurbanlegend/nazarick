@@ -88,6 +88,8 @@ export const CHAIN = {
   JOB_BATCH_SIZE: 50,
   JOB_NAME: 'chain-confirmation',
   RETRY_BACKOFF_MS: 10_000,
+  PROVIDER_HTTP_TIMEOUT_MS: 8_000,
+  PROVIDER_TIP_CACHE_MS: 5_000,
 } as const;
 
 export const CHAIN_ERROR_CODES = {
@@ -107,7 +109,6 @@ export const EXPLORER_TX_URLS: Record<string, string | null> = {
 export const FAKE_CHAIN = {
   TX_HASH_BYTES: 32,
   FOUND_AFTER_MS: 10_000,
-  FAIL_HASH_PREFIX: 'f0',
 } as const;
 
 export const NODE_ENV_PRODUCTION = 'production';

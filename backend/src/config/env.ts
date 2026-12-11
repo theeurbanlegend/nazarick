@@ -41,14 +41,30 @@ export const envSchema = z.object({
   PLATFORM_OWNER_SALT: optionalString,
   DEMETER_API_URL: optionalString,
   DEMETER_API_KEY: optionalString,
+  DEMETER_SUBMIT_API_URL: optionalString,
+  DEMETER_SUBMIT_API_KEY: optionalString,
 
   SEED_FIXTURE_PATH: optionalString,
+});
+
+const refinedEnvSchema = envSchema.superRefine((env, ctx) => {
+  if (
+    env.BLOCKCHAIN_PROVIDER === BLOCKCHAIN_PROVIDER_ADAPTERS.DEMETER &&
+    !env.DEMETER_API_KEY &&
+    !env.DEMETER_API_URL
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['DEMETER_API_KEY'],
+      message: `set DEMETER_API_KEY or DEMETER_API_URL when BLOCKCHAIN_PROVIDER=${BLOCKCHAIN_PROVIDER_ADAPTERS.DEMETER}`,
+    });
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;
 
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = envSchema.safeParse(raw);
+  const result = refinedEnvSchema.safeParse(raw);
   if (!result.success) {
     const problems = result.error.issues
       .map((i) => `  - ${i.path.join('.')}: ${i.message}`)

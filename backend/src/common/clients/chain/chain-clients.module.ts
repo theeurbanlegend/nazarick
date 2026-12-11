@@ -1,4 +1,4 @@
-import { Global, Module } from '@nestjs/common';
+import { Global, Logger, Module } from '@nestjs/common';
 import {
   BLOCKCHAIN_PROVIDER,
   BLOCKCHAIN_PROVIDER_ADAPTERS,
@@ -9,10 +9,13 @@ import {
 import { AppConfig } from '../../../config/app-config.service';
 import { BlockchainProvider } from './blockchain-provider.interface';
 import { ChainAnchor } from './chain-anchor.interface';
+import { DemeterBlockchainProvider } from './demeter-blockchain.provider';
 import { FakeBlockchainProvider } from './fake-blockchain.provider';
 import { FakeChainAnchor } from './fake-chain.anchor';
 
-function createChainAnchor(config: AppConfig): ChainAnchor {
+type ChainConfig = Pick<AppConfig, 'get'>;
+
+export function createChainAnchor(config: ChainConfig): ChainAnchor {
   switch (config.get('CHAIN_ANCHOR')) {
     case CHAIN_ANCHOR_ADAPTERS.FAKE:
       return new FakeChainAnchor();
@@ -23,8 +26,23 @@ function createChainAnchor(config: AppConfig): ChainAnchor {
   }
 }
 
-function createBlockchainProvider(config: AppConfig): BlockchainProvider {
+export function createBlockchainProvider(
+  config: ChainConfig,
+): BlockchainProvider {
   switch (config.get('BLOCKCHAIN_PROVIDER')) {
+    case BLOCKCHAIN_PROVIDER_ADAPTERS.DEMETER:
+      if (config.get('CHAIN_ANCHOR') === CHAIN_ANCHOR_ADAPTERS.FAKE) {
+        new Logger('ChainClients').warn(
+          'CHAIN_ANCHOR=fake builds placeholder transactions that a real chain will reject',
+        );
+      }
+      return DemeterBlockchainProvider.fromSettings({
+        network: config.get('CARDANO_NETWORK'),
+        apiKey: config.get('DEMETER_API_KEY'),
+        apiUrl: config.get('DEMETER_API_URL'),
+        submitApiUrl: config.get('DEMETER_SUBMIT_API_URL'),
+        submitApiKey: config.get('DEMETER_SUBMIT_API_KEY'),
+      });
     case BLOCKCHAIN_PROVIDER_ADAPTERS.FAKE:
       return new FakeBlockchainProvider({
         failRate: config.get('FAKE_CHAIN_FAIL_RATE'),
