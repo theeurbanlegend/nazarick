@@ -49,7 +49,10 @@ Then talk them through the install steps from `AGENTS.md` (Claude Code), or from
 ## 1. Hard rules (both agents)
 
 1. **Never edit `docs/api/openapi.yaml`.** If the contract seems wrong or missing something, stop and report it with a proposed change. A human merges contract changes to `main`; you then rebase.
-2. **Stay in your directory.** Backend: `backend/` only. Frontend: `frontend/` only. Don't edit `on-chain/`, `off-chain/`, `devnet/`, `blueprint/`, `spec/`, `docs/` or the root `Justfile`. If you need a change there, report it.
+2. **Stay in your directories.**
+   - **Backend:** `backend/`, plus the cardano-init components for the chain work (§3, Chain work): `cardano/on-chain/`, `cardano/off-chain/`, `cardano/devnet/` and `cardano/spec/`. Follow the golden rules in `AGENTS.md` there (blueprint and `.env` seams, each component standalone).
+   - **Frontend:** `frontend/` only.
+   - Nobody edits `docs/`, `cardano/blueprint/` (a build artifact) or the root `Justfile`. If you need a change there, report it.
 3. **Don't change the cardano-init structure.** The project's build, test and devnet tooling depend on it.
 4. **Never commit secrets.** Real env files (`.env`, `*/.env.local`) are git-ignored; keep it that way. Commit only `.env.example` files with empty values. Never put keys, seed phrases or passwords in code, tests or docs.
 5. **Match the contract exactly:** names, casing, required fields, nullability, error codes. Don't add response fields the contract doesn't define; don't send request fields it doesn't accept.
@@ -150,8 +153,8 @@ Controller method names match the contract's `operationId`s (e.g. `CampaignsCont
   - Seed values (names, contacts, password) come from a seed fixture file or env, not inline literals.
 
 **CP3: Sat 12 Dec 22:00 EAT**
-- [ ] Real adapters, **only when your task prompt says the chain work is ready**:
-  - `CardanoChainAnchor` (`CHAIN_ANCHOR=cardano`) builds and signs **CIP-113** transactions for the merchant's points token, **minting on earn and burning on redeem**, through the repo's `off-chain/` package and ContractsLibrary's MeshJS `cip113/` helpers. The `loyalty_points` module itself lives on the chain track (`on-chain/`, `feat/chain`), not in `backend/`.
+- [ ] Real adapters, once chain milestone C2 (below) is done:
+  - `CardanoChainAnchor` (`CHAIN_ANCHOR=cardano`) builds and signs **CIP-113** transactions for the merchant's points token, **minting on earn and burning on redeem**, through the repo's `cardano/off-chain/` package and ContractsLibrary's MeshJS `cip113/` helpers. The `loyalty_points` module itself lives in `cardano/on-chain/`, and its transaction builders in `cardano/off-chain/` (see Chain work).
     - **Custody: keyless placeholder owners** (PRD, Cardano integration). Each customer's tokens are owned by `blake2b_224(PLATFORM_OWNER_SALT ‖ customerId)`, computed by the backend, with no keys or seed phrases generated or stored for customers.
     - `PLATFORM_OWNER_SALT` comes from env (add it to `.env.example` empty) and its name from `constants.ts`.
     - **Never** add customer wallets, seed generation or seed storage; that's not the design;
@@ -169,10 +172,38 @@ Controller method names match the contract's `operationId`s (e.g. `CampaignsCont
 - **Constants:** error codes, the `Idempotency-Key` and `X-Customer-Token` header names, roles, pagination limits, confirmation depth, job interval, retry limits, fake-adapter timings and code formats all come from `common/constants.ts`. Business tunables come from `config/`.
 - **CORS:** allow `http://localhost:5173`.
 
+### Chain work: the CIP-113 `loyalty_points` module (also yours)
+
+The smart-contract side of the same backend. The spec skeleton is `cardano/spec/loyalty-points.md`; **complete its TODOs before writing validators** (`AGENTS.md`: specs come first and change with the code). Ask for Cardano Dev Skills first (§0.1); use `design-token`, `write-validator`, `review-contract`, `build-transaction` and `setup-devnet`.
+
+**Sources to follow** (ContractsLibrary, `input-output-hk/contracts-library`):
+- `docs/event-triggered-assets/spec.md` and `usage.md`: the CIP-113 module structure you fork (minting, transfer and third-party logic; registry node; PLB custody);
+- `offchain/meshjs/lib/src/cip113/`: the CIP-113 helpers you use;
+- `offchain/meshjs/e2e/src/cip113/deploy.ts`: the reference for deploying the CIP-113 core.
+
+Credit the library in the README: what was used, what was forked, what is new.
+
+**Milestones** (interleaved with the API checkpoints):
+
+| # | When (EAT) | Done when |
+|---|---|---|
+| **C0** | Fri 11 Dec, alongside CP1 | `cardano/spec/loyalty-points.md` complete: token and asset-name scheme, position shape, registry stance, every transaction (T0–T5) in table form, invariants, the off-chain function signatures (§7). Gift-card example removed (on-chain, off-chain, spec, tests) |
+| **C1** | Fri 11 Dec 23:00 | Aiken minting, transfer and third-party logic for `loyalty_points`. `aiken check` passes, with **a passing test per allowed shape and a failing test per forbidden movement** (spec §6). `just build` writes the blueprint |
+| **C2** | Sat 12 Dec 17:00 | CIP-113 core plus module deployed on the **devnet**. `cardano/off-chain/` exports `ownerCredential`, `campaignTag`, `buildEarnTx` and `buildRedeemTx` (spec §7), with tests. **The devnet end-to-end test passes:** register → earn (new and existing position) → redeem → owner transfer rejected |
+| **C3** | Sat 12 Dec 22:00 (= CP3) | Deployed on **preprod**. Script hashes, `cip_policy` and registry details in the README. `CardanoChainAnchor` + `DemeterBlockchainProvider` wired into the backend. Smoke test passes with `CHAIN_ANCHOR=cardano` |
+
+**Rules:**
+- **Signing material:** the platform's signing material comes from env only (`cardano/off-chain/.env.local` / `backend/.env`, never committed). Its variable names go in `.env.example` with empty values.
+- **Owner credential:** `ownerCredential(PLATFORM_OWNER_SALT, customerId)` is the only way to derive a customer's owner. **Never** generate, store or log customer keys or seed phrases.
+- **Backend imports:** the backend uses the off-chain package's exported functions (e.g. a `file:../cardano/off-chain` dependency). It never reaches into `cardano/on-chain/` source or hand-copies script bytes; scripts come from the blueprint, per `AGENTS.md`.
+- **Required by the repo checklist:** `just build` and `just test` at the root pass, **including the devnet end-to-end test**; there are tests for your own validators; and the validators are on preprod with addresses and policy IDs in the README.
+- **Fallback:** if C1 isn't done by **Sat 12 Dec 10:00**, stop and ask the human about switching to the fallback (a merchant-scoped native token with your own minting validator; PRD, Cardano integration). The API and adapters stay the same.
+
 ### Done for the backend (each checkpoint)
 
 ```bash
 just -f backend/Justfile test            # unit and contract tests pass, including response validation
+just build && just test                  # root: aiken check, off-chain tests, devnet end-to-end (from C1/C2 on)
 PW=testpass123 bash docs/api/smoke.sh    # against your running backend: every step succeeds; the script
                                          # waits for the earns to confirm, then the second redeem prints INSUFFICIENT_POINTS
 ```
@@ -291,7 +322,7 @@ If you're behind, finish the **P0** items for the current checkpoint before star
 
 - your role, branch or stack isn't clear from your task prompt;
 - the contract is missing something you need, or seems wrong;
-- a task requires editing outside your directory (root `Justfile`, `on-chain/`, `off-chain/`, `devnet/`, `docs/`);
+- a task requires editing outside your directory (root `Justfile`, `cardano/on-chain/`, `cardano/off-chain/`, `cardano/devnet/`, `docs/`);
 - you'd need a secret, API key or seed phrase that isn't in your environment;
 - something the PRD lists as open comes up. Already decided: ledger **b**; chain model **CIP-113**; custody **keyless placeholder owners**; customer identifier **email or phone**; **multiple campaigns** per business with no tier limits;
 - you're about to write Cardano-specific code and Cardano Dev Skills aren't available (§0.1);
@@ -303,7 +334,7 @@ If you're behind, finish the **P0** items for the current checkpoint before star
 
 Done once on `main` by a person, not by an agent:
 
-- [ ] Commit `docs/`, `.gitignore`, `off-chain/package-lock.json` and `on-chain/aiken.lock` to `main`.
+- [ ] Commit `docs/`, `.gitignore`, `cardano/off-chain/package-lock.json` and `cardano/on-chain/aiken.lock` to `main`.
 - [ ] Add root `Justfile` recipes so agents never need to edit it:
   - `frontend` → `just -f frontend/Justfile dev`
   - `backend` → `just -f backend/Justfile dev`

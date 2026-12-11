@@ -3,6 +3,7 @@
 A reusable set of conventions and recipes, mainly for a **NestJS + TypeORM + PostgreSQL** backend, plus a short set of frontend principles (§9) for any React app. It isn't tied to any one product: project-specific decisions (features, business rules, integrations) belong in the project's own docs (PRD, API contract, build map).
 
 How to use it:
+
 - **Sections 1–6** are the standing backend conventions. Follow them by default.
 - **Section 7** has step-by-step backend recipes for common tasks.
 - **Section 9** has the frontend principles.
@@ -39,16 +40,19 @@ backend/                    NestJS app (its own package.json, lockfile, node_mod
 **Every fixed value the code depends on lives in `src/common/constants.ts` and is imported from there.** Never inline these as literals in services, controllers, guards, tests or migrations-adjacent code.
 
 What goes in it:
+
 - **Identifiers and names:** role names, header names (e.g. `IDEMPOTENCY_KEY_HEADER`), queue and job names, cache keys, event names, ID prefixes.
 - **Error codes** returned to clients, so the exception filter, services and tests all use the same strings.
 - **Fixed limits and defaults:** pagination default and maximum, token lengths, polling or retry intervals, regex patterns.
 - **Enum-like value sets** that aren't database enums (database enums live in `common/types/enums.ts`, §4).
 
 What does **not** go in it:
+
 - **Anything that varies by environment or is a business tunable** (prices, caps, thresholds, URLs, secrets). Those come from `config/`, validated from env (§5).
 - **One-off strings with no meaning outside their line** (a log message, say).
 
 Why it matters:
+
 - One place to read and change; no string typos between producer and consumer (e.g. an error code thrown in a service and asserted in a test).
 - Reviewers and agents can see every magic value at a glance.
 - Renaming a value is a one-line change.
@@ -57,22 +61,23 @@ Style:
 
 ```ts
 // src/common/constants.ts
-export const API_PREFIX = 'api';
-export const API_DEFAULT_VERSION = '1';
+export const API_PREFIX = "api";
+export const API_DEFAULT_VERSION = "1";
 
-export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
+export const IDEMPOTENCY_KEY_HEADER = "idempotency-key";
 
 export const PAGINATION = { DEFAULT_LIMIT: 20, MAX_LIMIT: 100 } as const;
 
 export const ERROR_CODES = {
-  VALIDATION_FAILED: 'VALIDATION_FAILED',
-  UNAUTHENTICATED: 'UNAUTHENTICATED',
-  NOT_FOUND: 'NOT_FOUND',
+  VALIDATION_FAILED: "VALIDATION_FAILED",
+  UNAUTHENTICATED: "UNAUTHENTICATED",
+  NOT_FOUND: "NOT_FOUND",
 } as const;
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 ```
 
 Rules of thumb:
+
 - Use `UPPER_SNAKE` names, group related values in `as const` objects, and export a type where callers need one.
 - If you're about to type a quoted string or bare number that **means something**, check `constants.ts` first; add it there if it's missing.
 - If a value appears in a test, the test imports it from `constants.ts` too.
@@ -99,7 +104,6 @@ Rules of thumb:
   - helmet;
   - CORS from a config value (the frontend URL);
   - Swagger in development only;
-  - logging with nestjs-pino, with auth and cookie headers redacted.
 - **Organise by feature module**, with the cross-cutting folders in `common/`.
 - **File names** are kebab-case with a role suffix: `campaign.module.ts`, `campaign.controller.ts`, `campaign.service.ts`, `dto/create-campaign.dto.ts`. Classes are PascalCase.
 - **Tests** are `*.spec.ts` files beside the code.
@@ -173,19 +177,19 @@ Rules of thumb:
 Entity style:
 
 ```ts
-@Entity('order_items')
+@Entity("order_items")
 export class OrderItem {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id!: string;
 
-  @Column({ type: 'uuid' })
+  @Column({ type: "uuid" })
   @Index()
   orderId!: string;
 
-  @Column({ type: 'int' })
+  @Column({ type: "int" })
   quantity!: number;
 
-  @Column({ type: 'numeric', precision: 10, scale: 2 })
+  @Column({ type: "numeric", precision: 10, scale: 2 })
   unitPrice!: string;
 }
 ```
@@ -196,7 +200,9 @@ Migration style:
 await queryRunner.query(
   `CREATE TABLE "order_items" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "order_id" uuid NOT NULL, "quantity" integer NOT NULL, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), CONSTRAINT "PK_bb144c01" PRIMARY KEY ("id"))`,
 );
-await queryRunner.query(`CREATE INDEX "IDX_b9063771" ON "order_items" ("order_id")`);
+await queryRunner.query(
+  `CREATE INDEX "IDX_b9063771" ON "order_items" ("order_id")`,
+);
 await queryRunner.query(
   `ALTER TABLE "order_items" ADD CONSTRAINT "FK_b9063771" FOREIGN KEY ("order_id") REFERENCES "orders"("id") ON DELETE CASCADE ON UPDATE NO ACTION`,
 );
@@ -207,6 +213,7 @@ await queryRunner.query(
 ## 7. Recipes
 
 ### Add a feature module
+
 1. Create `src/modules/<feature>/` with `<feature>.module.ts`, `<feature>.controller.ts`, `<feature>.service.ts` and `dto/`.
 2. Name controller methods after the API contract's operation IDs where one exists.
 3. Put request validation in DTOs (class-validator); keep business rules in the service.
@@ -215,22 +222,26 @@ await queryRunner.query(
 6. Add `*.spec.ts` tests beside the service, and an e2e test in `test/` for the endpoints.
 
 ### Add an entity and its migration
+
 1. Create `database/entities/<name>.entity.ts` following §6, and export it from `entities/index.ts`.
 2. If it needs a repository, add `database/repositories/<name>.repository.ts`.
 3. `NAME=<PascalName> yarn migration:generate`; review and clean the generated SQL; check `down()`.
 4. `yarn migration:run`, then run the tests.
 
 ### Add a constant
+
 1. Search `common/constants.ts` for an existing value first.
 2. Add it under the matching group (or a new `as const` group) with an `UPPER_SNAKE` name.
 3. Replace every literal use with the import, including in tests.
 
 ### Add a config value
+
 1. Add the key to the zod schema in `config/env.ts` (with `.default()` or `.optional()` as appropriate).
 2. Add it to `.env.example` with a safe placeholder and a comment.
 3. Read it through `ConfigService` or a typed config file, never `process.env` directly in features.
 
 ### Wrap an outside service
+
 1. Name the **capability**, not the vendor (`BlockchainProvider`, `SmsSender`, `PaymentGateway`).
 2. Define the interface in `common/clients/<capability>/<capability>.interface.ts`, using the app's own types. Add its DI token to `constants.ts`.
 3. Write a deterministic fake adapter first (tests and local development), then the vendor adapter (`<vendor>-<capability>.<role>.ts`).
@@ -240,6 +251,7 @@ await queryRunner.query(
 7. Test services against the fake. Give the vendor adapter its own small test or a manual check script.
 
 ### Return an error to the client
+
 1. Throw an exception carrying an error code from `ERROR_CODES` in `constants.ts`, plus an optional `details` object.
 2. Let the global exception filter turn it into the API's error shape and HTTP status.
 3. Assert the same constant in the test.

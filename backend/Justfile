@@ -1,0 +1,33 @@
+# JiraniPoints backend (NestJS + TypeORM + PostgreSQL)
+
+default:
+    @just --list
+
+install:
+    yarn install --frozen-lockfile
+
+db-up:
+    docker compose -f docker-compose.dev.yml up -d --wait
+
+db-down:
+    docker compose -f docker-compose.dev.yml down
+
+migrate: install
+    yarn migration:run
+
+seed: install
+    yarn seed
+
+dev: install db-up migrate
+    yarn dev
+
+build: install
+    yarn build
+
+test: install db-up
+    yarn typecheck
+    yarn test
+    yarn test:e2e
+
+clean:
+    rm -rf dist coverage
