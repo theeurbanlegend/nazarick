@@ -3,22 +3,25 @@ import {
   TxRejectedError,
   TxStatus,
 } from './blockchain-provider.interface';
+import { FakeChainState, sharedFakeChainState } from './fake-chain.state';
 
 export interface FakeBlockchainOptions {
   failRate: number;
   foundAfterMs: number;
   random?: () => number;
   now?: () => number;
+  state?: FakeChainState;
 }
 
 export class FakeBlockchainProvider implements BlockchainProvider {
-  private readonly submittedAt = new Map<string, number>();
+  private readonly state: FakeChainState;
   private readonly random: () => number;
   private readonly now: () => number;
 
   constructor(private readonly options: FakeBlockchainOptions) {
     this.random = options.random ?? Math.random;
     this.now = options.now ?? Date.now;
+    this.state = options.state ?? sharedFakeChainState;
   }
 
   submitTx(txCbor: string): Promise<{ txHash: string }> {
@@ -28,13 +31,17 @@ export class FakeBlockchainProvider implements BlockchainProvider {
     const { txHash } = JSON.parse(
       Buffer.from(txCbor, 'hex').toString('utf8'),
     ) as { txHash: string };
-    this.submittedAt.set(txHash, this.now());
+    this.state.submittedAt.set(txHash, this.now());
     return Promise.resolve({ txHash });
   }
 
-  // A hash this instance never saw (e.g. after a restart) is treated as long confirmed.
+  // A hash built in this process but never submitted is not on chain. One this process
+  // never built (it predates a restart) is assumed to have landed long ago.
   getTxStatus(txHash: string): Promise<TxStatus> {
-    const submittedAt = this.submittedAt.get(txHash);
+    const submittedAt = this.state.submittedAt.get(txHash);
+    if (submittedAt === undefined && this.state.built.has(txHash)) {
+      return Promise.resolve({ found: false, confirmations: 0 });
+    }
     if (submittedAt === undefined) {
       return Promise.resolve({
         found: true,

@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   AUTHORIZATION_HEADER,
   BEARER_PREFIX,
@@ -116,5 +118,140 @@ export async function joinCampaign(
     'POST',
     '/public/campaigns/{joinCode}/join',
   );
+  return res;
+}
+
+export const SEED_FIXTURE: {
+  admin: { email: string; password: string };
+  merchant: { email: string; password: string };
+} = JSON.parse(
+  readFileSync(
+    resolve(__dirname, '../../src/database/seed/seed-fixture.json'),
+    'utf8',
+  ),
+);
+
+export async function login(
+  http: Http,
+  email: string,
+  password: string,
+): Promise<string> {
+  const res = await http.post(`${API}/auth/login`).send({ email, password });
+  expectResponseToMatchContract(res, 'POST', '/auth/login');
+  expect(res.status).toBe(200);
+  return res.body.token;
+}
+
+export async function seedDemoData(
+  http: Http,
+): Promise<{ status: number; body: any }> {
+  const res = await http.post(`${API}/dev/seed`);
+  expectResponseToMatchContract(res, 'POST', '/dev/seed');
+  return res;
+}
+
+export async function seedAndLoginAdmin(http: Http): Promise<string> {
+  const res = await seedDemoData(http);
+  expect(res.status).toBe(200);
+  return login(http, SEED_FIXTURE.admin.email, SEED_FIXTURE.admin.password);
+}
+
+let phoneCounter = 0;
+export const kenyanPhone = (): string =>
+  `+2547${String(30_000_000 + phoneCounter++)}`;
+
+export async function joinCustomer(
+  http: Http,
+  joinCode: string,
+  displayName = 'Achieng',
+  phone: string = kenyanPhone(),
+): Promise<Record<string, any>> {
+  const res = await joinCampaign(
+    http,
+    joinCode,
+    joinBody({ displayName, contact: { type: 'PHONE', value: phone } }),
+  );
+  expect(res.status).toBe(201);
+  return res.body;
+}
+
+export const newKey = (): string => randomUUID();
+
+export async function earn(
+  http: Http,
+  token: string | null,
+  membershipId: string,
+  body: Record<string, unknown> = {},
+  key: string | null = randomUUID(),
+): Promise<{ status: number; body: any }> {
+  let req = http.post(`${API}/loyalty/earn`);
+  if (token) req = req.set(bearer(token));
+  if (key) req = req.set(IDEMPOTENCY_KEY_HEADER, key);
+  const res = await req.send({ membershipId, ...body });
+  expectResponseToMatchContract(res, 'POST', '/loyalty/earn');
+  return res;
+}
+
+export async function redeem(
+  http: Http,
+  token: string | null,
+  membershipId: string,
+  body: Record<string, unknown> = {},
+  key: string | null = randomUUID(),
+): Promise<{ status: number; body: any }> {
+  let req = http.post(`${API}/loyalty/redeem`);
+  if (token) req = req.set(bearer(token));
+  if (key) req = req.set(IDEMPOTENCY_KEY_HEADER, key);
+  const res = await req.send({ membershipId, ...body });
+  expectResponseToMatchContract(res, 'POST', '/loyalty/redeem');
+  return res;
+}
+
+export async function lookup(
+  http: Http,
+  token: string | null,
+  code?: string,
+): Promise<{ status: number; body: any }> {
+  let req = http.get(`${API}/customers/lookup`);
+  if (code !== undefined) req = req.query({ code });
+  if (token) req = req.set(bearer(token));
+  const res = await req;
+  expectResponseToMatchContract(res, 'GET', '/customers/lookup');
+  return res;
+}
+
+export async function getEvent(
+  http: Http,
+  eventId: string,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; body: any }> {
+  const res = await http.get(`${API}/loyalty/events/${eventId}`).set(headers);
+  expectResponseToMatchContract(res, 'GET', '/loyalty/events/{eventId}');
+  return res;
+}
+
+export async function listEvents(
+  http: Http,
+  token: string | null,
+  query: Record<string, unknown> = {},
+): Promise<{ status: number; body: any }> {
+  let req = http.get(`${API}/loyalty/events`).query(query);
+  if (token) req = req.set(bearer(token));
+  const res = await req;
+  expectResponseToMatchContract(res, 'GET', '/loyalty/events');
+  return res;
+}
+
+export async function setStatus(
+  http: Http,
+  adminToken: string,
+  merchantId: string,
+  status: string,
+): Promise<{ status: number; body: any }> {
+  const res = await http
+    .patch(`${API}/admin/merchants/${merchantId}`)
+    .set(bearer(adminToken))
+    .send({ status });
+  expectResponseToMatchContract(res, 'PATCH', '/admin/merchants/{merchantId}');
   return res;
 }
