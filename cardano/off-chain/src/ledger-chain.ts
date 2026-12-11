@@ -23,11 +23,11 @@ import { launchParts } from "@contracts-library/meshjs";
 import {
   findSettingsUtxo,
   findValidator,
-  type GiftCardProvider,
+  type TxProvider,
   LANGUAGE_VERSION,
   type SettingsRef,
   bundledBlueprint,
-} from "./contract.js";
+} from "./chain.js";
 import {
   type CheckpointHeader,
   decodeHeaderDatum,
@@ -77,7 +77,7 @@ export type LedgerScript = {
 };
 
 export type LedgerInput = {
-  provider: GiftCardProvider;
+  provider: TxProvider;
   network: NetworkInput;
   /** The issuer: pays, signs, and is the key the Settings datum names. */
   wallet: TxWallet;

@@ -13,14 +13,13 @@ import {
   YaciProvider,
 } from "@meshsdk/core";
 
-import { GiftCardContract } from "./contract.js";
 import {
   type LedgerDeployment,
   LedgerCheckpoints,
   StateMismatchError,
 } from "./ledger-chain.js";
 import { type CheckpointHeader, genesisHeader } from "./ledger-header.js";
-import { chainTime, ProtocolSettings, type SettingsDeployment } from "./settings.js";
+import { chainTime, type SettingsDeployment } from "./settings.js";
 
 // Node-only helpers: reading configuration from the environment, persisting the
 // Settings deployment, and wiring up a provider + wallet. Importing this in a
@@ -50,7 +49,7 @@ export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
   | { kind: "blockfrost"; url: string };
 
-export type GiftCardEnv = {
+export type ChainEnv = {
   network: Network;
   networkId: 0 | 1;
   provider: ProviderConfig;
@@ -58,7 +57,7 @@ export type GiftCardEnv = {
 };
 
 export type EnvResult =
-  | { ok: true; env: GiftCardEnv }
+  | { ok: true; env: ChainEnv }
   | { ok: false; missing: string[] };
 
 /**
@@ -136,7 +135,7 @@ export function createProvider(config: ProviderConfig): ChainProvider {
  * the latest block's time and slot.
  */
 export async function resolveNetwork(
-  env: GiftCardEnv,
+  env: ChainEnv,
   provider: ChainProvider,
 ): Promise<NetworkInput> {
   if (env.provider.kind !== "yaci") return env.network;
@@ -168,25 +167,6 @@ export async function resolveNetwork(
 }
 
 /**
- * Where the Settings deployment is persisted. It names public chain data (a
- * seed UTxO and a key hash), so committing it is safe; it is per network, and
- * a reset devnet needs a fresh `just settings-init`.
- */
-export const DEPLOYMENT_FILE = "settings.json";
-
-export function loadDeployment(path = DEPLOYMENT_FILE): SettingsDeployment | null {
-  if (!existsSync(path)) return null;
-  return JSON.parse(readFileSync(path, "utf-8")) as SettingsDeployment;
-}
-
-export function saveDeployment(
-  deployment: SettingsDeployment,
-  path = DEPLOYMENT_FILE,
-): void {
-  writeFileSync(path, `${JSON.stringify(deployment, null, 2)}\n`);
-}
-
-/**
  * A ledger's deployment record: the issuer's Settings, the ledger itself, and
  * the transactions that made them. Public chain data only, so it is safe to
  * commit; it is saved after each deploy step, so a failed deploy resumes.
@@ -201,7 +181,7 @@ export type LedgerDeploymentRecord = {
 };
 
 /** Where a network's ledger deployment is recorded. A devnet's is not kept. */
-export function ledgerDeploymentFile(env: GiftCardEnv): string {
+export function ledgerDeploymentFile(env: ChainEnv): string {
   const name = env.provider.kind === "yaci" ? "devnet" : env.network;
   return `deployments/ledger.${name}.json`;
 }
@@ -220,7 +200,7 @@ export function saveLedgerDeployment(record: LedgerDeploymentRecord, path: strin
  * Wire up a provider (Yaci devnet or Demeter, per the environment) and a
  * mnemonic-backed MeshWallet. The wallet is initialized and ready to use.
  */
-export async function createWalletFromEnv(env: GiftCardEnv): Promise<{
+export async function createWalletFromEnv(env: ChainEnv): Promise<{
   wallet: MeshWallet;
   provider: ChainProvider;
 }> {
@@ -237,35 +217,6 @@ export async function createWalletFromEnv(env: GiftCardEnv): Promise<{
   });
   await wallet.init();
   return { wallet, provider };
-}
-
-/**
- * Wire up the provider, the wallet, the Settings instance in `deployment`, and
- * a GiftCardContract gated by it. Backend convenience; a frontend constructs
- * ProtocolSettings / GiftCardContract directly with its own wallet.
- */
-export async function createGiftCardContractFromEnv(options: {
-  env: GiftCardEnv;
-  deployment: SettingsDeployment;
-}): Promise<{
-  contract: GiftCardContract;
-  settings: ProtocolSettings;
-  wallet: MeshWallet;
-  provider: ChainProvider;
-}> {
-  const { env, deployment } = options;
-  const { wallet, provider } = await createWalletFromEnv(env);
-  const network = await resolveNetwork(env, provider);
-
-  const settings = new ProtocolSettings({ provider, wallet, network, deployment });
-  const contract = new GiftCardContract({
-    provider,
-    network,
-    wallet,
-    settings: settings.ref,
-  });
-
-  return { contract, settings, wallet, provider };
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));

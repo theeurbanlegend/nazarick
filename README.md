@@ -68,17 +68,9 @@ just -f cardano/Justfile test-off-chain
 
 The scaffold is wired to IOG's [contracts-library](https://github.com/input-output-hk/contracts-library), the way `cardano-init --contracts-library` sets a project up, so `cardano-init doctor` (run from `cardano/`) treats it as a contracts-library project. The versions are pinned and bumped together: `input-output-hk/contracts-library-aiken` v0.1.0 in `cardano/on-chain/aiken.toml`, and `@contracts-library/meshjs` 0.2.0 in `cardano/off-chain/package.json`. Note that the package requires Node 22 or later.
 
-The gift card example is gated by a **Settings** instance from the library: while its `pause_protocol` flag is `true`, no gift card can be redeemed. The Settings validator ships precompiled in `@contracts-library/meshjs`, so it isn't in `cardano/blueprint/plutus.json`. Drive it from the off-chain component, launching Settings before creating any gift card:
+The checkpoint ledger reads its issuer key from a **Settings** instance launched from the library (see [Ledger checkpoints](#ledger-checkpoints)). The Settings validator ships precompiled in `@contracts-library/meshjs`, so it isn't in `cardano/blueprint/plutus.json`; `ledger-deploy` launches it. The library is pre-release and not audited: its behavior and script hashes may change between v0.x versions.
 
-```bash
-just -f cardano/off-chain/Justfile settings-init          # launch Settings (unpaused); saves settings.json
-just -f cardano/off-chain/Justfile create <name> <lovelace>
-just -f cardano/off-chain/Justfile pause                  # redeeming now fails
-just -f cardano/off-chain/Justfile unpause
-just -f cardano/off-chain/Justfile redeem <create-tx-hash>
-```
-
-`cardano/on-chain/lib/protocol_settings.ak` (reading Settings as a reference input) and `cardano/off-chain/src/settings.ts` (deploying and updating it) are the pattern for any validator that reads platform parameters from Settings. The library is pre-release and not audited: its behavior and script hashes may change between v0.x versions.
+The gift-card example that `cardano-init` generates (a one-shot mint and a `redeem` validator gated by a Settings pause flag) has been removed, along with its off-chain bindings and spec. The project's only validator is `checkpoint`.
 
 ## Ledger checkpoints
 

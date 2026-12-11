@@ -1,13 +1,12 @@
 // Library entry point. Re-exports the framework-agnostic core so the package
 // can be imported from a backend or a frontend:
 //
-//   import { GiftCardContract, ProtocolSettings } from "nazarick-off-chain";
+//   import { LedgerCheckpoints, buildStateTree } from "nazarick-off-chain";
 //
-// Node-only helpers (reading the blueprint from disk, building a wallet from
-// environment variables, persisting the Settings deployment) live behind the
-// "nazarick-off-chain/node" subpath so they never reach a browser
-// bundle.
-export * from "./contract.js";
+// Node-only helpers (building a wallet from environment variables, reading and
+// saving the ledger's deployment record, the backend's signer) live behind the
+// "nazarick-off-chain/node" subpath so they never reach a browser bundle.
+export * from "./chain.js";
 export * from "./settings.js";
 export * from "./ledger.js";
 export * from "./ledger-chain.js";

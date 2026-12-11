@@ -20,7 +20,7 @@ import {
 } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 
-import { hasBundledBlueprint } from "./contract.js";
+import { hasBundledBlueprint } from "./chain.js";
 import { type CheckpointHeader, headerHash } from "./ledger-header.js";
 import {
   buildInitTx,

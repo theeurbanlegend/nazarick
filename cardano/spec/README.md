@@ -9,7 +9,7 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Conventions
 
-- One document per protocol or feature (e.g. `giftcard.md`). Add new ones next
+- One document per protocol or feature (e.g. `ledger-checkpoints.md`). Add new ones next
   to it and list them below.
 - Each document describes **actors**, **assets**, **validators** (parameters,
   datum, redeemer, and the rules they enforce), **transactions** (inputs,
@@ -21,5 +21,7 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Documents
 
-- [`giftcard.md`](giftcard.md): the gift-card example protocol shipped with the
-  generated project. Replace it with your own protocol's spec.
+- [`ledger-checkpoints.md`](ledger-checkpoints.md): the checkpoint ledger, the
+  protocol's validator and its off-chain transactions.
+- [`loyalty-points.md`](loyalty-points.md): the earlier CIP-113 design, superseded
+  by the checkpoint ledger and kept as a record.

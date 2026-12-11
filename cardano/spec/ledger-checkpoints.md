@@ -34,7 +34,7 @@ What it does not guarantee in v1: that each stamp was legitimate (the issuer sig
 - The Settings datum's `current` is `IssuerSettings { issuer: VerificationKeyHash }`, encoded `Constr0[issuer]`. That is the single-field shape the library's `settings_typed` validator requires.
 - The validator finds the genuine Settings UTxO among the **reference inputs** by its NFT, using `contracts_library/settings/utils.get_settings_datum` with `has_nft_strict`.
 - The NFT's policy and asset name are **validator parameters**, so a look-alike UTxO without the NFT is ignored.
-- This follows the `cardano-init --contracts-library` template (`protocol_settings.ak`, `settings.ts`), proven on the devnet in round 1, rotation included (`tmp/sm-findings.md` §11).
+- This follows the pattern of the `cardano-init --contracts-library` template (since removed with its gift-card example), proven on the devnet in round 1, rotation included (`tmp/sm-findings.md` §11).
 
 ---
 
