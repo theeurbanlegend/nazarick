@@ -16,11 +16,14 @@ info:
       `IDEMPOTENCY_CONFLICT`.
     - Lists are cursor-paginated: `?cursor=&limit=` → `{ items, nextCursor }`.
     - Ledger decision (b): earned points become spendable only once their
-      Cardano transaction is CONFIRMED. Earn and redeem submit the transaction
-      and return as soon as it is submitted (status PENDING, txHash set); a
-      background job queries the chain and moves it to CONFIRMED (or FAILED).
-      Every loyalty event carries a `chainTx` whose status moves
-      NOT_SUBMITTED → PENDING → CONFIRMED | FAILED. Poll
+      Cardano transaction is CONFIRMED.
+    - Batching: earns are queued and recorded on-chain in batches. A batch is
+      sent when it is full, when the batch window ends, or straight away when
+      a redemption needs that customer's queued points. Redemptions are sent
+      immediately. A background job queries the chain and moves each
+      transaction to CONFIRMED (or FAILED).
+    - Every loyalty event carries a `chainTx` whose status moves
+      NOT_SUBMITTED (queued) → PENDING → CONFIRMED | FAILED. Poll
       `GET /loyalty/events/{eventId}` to follow it.
 
     Change rule: this file changes only through a small PR to `main`, merged
@@ -340,13 +343,14 @@ paths:
         the request never carries a points amount. `purchaseAmountKes` is
         required when the rule type is PER_AMOUNT and ignored for PER_VISIT.
 
-        The event is recorded and its Cardano transaction submitted before the
-        response returns: `event.chainTx.status` is PENDING with `txHash` set
-        ("submitted on-chain"), or NOT_SUBMITTED if submission failed and will
-        be retried by the background job. The new points count in
+        The event is recorded and queued for the next on-chain batch:
+        `event.chainTx.status` is NOT_SUBMITTED and `txHash` is null. When its
+        batch is sent the status becomes PENDING with `txHash` set, then
+        CONFIRMED. Several earns for the same membership in one batch are
+        merged into one on-chain action. The new points count in
         `balance.pending` until the transaction is CONFIRMED, then move to
         `balance.spendable` (decision b). If the transaction ends FAILED, the
-        points are never credited. Poll the event to follow confirmation.
+        points are never credited. Poll the event to follow it.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -380,11 +384,18 @@ paths:
         Deducts exactly `rewardThreshold` points from the spendable
         (confirmed) balance, immediately, so the reward can be handed over at
         the counter and the same points can't be redeemed twice. The redemption
-        is then anchored on-chain like an earn (PENDING → CONFIRMED); if
-        anchoring fails, the job retries it, and the redemption is never
-        reversed. Fails with 409 `INSUFFICIENT_POINTS` if the spendable balance
-        is below the threshold (points still confirming don't count), and 409
-        `CAMPAIGN_PAUSED` if the campaign is paused.
+        is sent on-chain straight away, not batched (PENDING → CONFIRMED); if
+        it fails, the job retries it, and the redemption is never reversed.
+
+        When the spendable balance is below the threshold:
+        - if spendable + pending covers it, nothing is deducted, the batch
+          holding this customer's queued earns is sent immediately, and the
+          call fails with 409 `POINTS_CONFIRMING` (`details`: spendable,
+          pending, required, retryAfterSeconds). The client polls the
+          membership and calls redeem again, with a new `Idempotency-Key`, once
+          `balance.spendable` covers the threshold;
+        - otherwise it fails with 409 `INSUFFICIENT_POINTS`.
+        Fails with 409 `CAMPAIGN_PAUSED` if the campaign is paused.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -671,15 +682,23 @@ components:
     Conflict:
       description: |
         Business-rule conflict. `code` is one of CAMPAIGN_PAUSED,
-        INSUFFICIENT_POINTS, IDEMPOTENCY_CONFLICT.
+        INSUFFICIENT_POINTS, POINTS_CONFIRMING, IDEMPOTENCY_CONFLICT.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
-          example:
-            error:
-              code: INSUFFICIENT_POINTS
-              message: Customer has 7 spendable points; this reward needs 10.
-              details: { spendable: 7, required: 10 }
+          examples:
+            insufficientPoints:
+              value:
+                error:
+                  code: INSUFFICIENT_POINTS
+                  message: Customer has 7 spendable points; this reward needs 10.
+                  details: { spendable: 7, pending: 0, required: 10 }
+            pointsConfirming:
+              value:
+                error:
+                  code: POINTS_CONFIRMING
+                  message: 2 points are still being recorded on Cardano.
+                  details: { spendable: 8, pending: 2, required: 10, retryAfterSeconds: 60 }
 
   schemas:
     ErrorCode:
@@ -694,6 +713,7 @@ components:
         - CAMPAIGN_PAUSED
         - CAMPAIGN_LOCKED
         - INSUFFICIENT_POINTS
+        - POINTS_CONFIRMING
         - IDEMPOTENCY_CONFLICT
         - RATE_LIMITED
         - INTERNAL
@@ -1069,7 +1089,7 @@ components:
       type: string
       enum: [NOT_SUBMITTED, PENDING, CONFIRMED, FAILED]
       description: |
-        NOT_SUBMITTED: recorded, submission not yet accepted by the chain provider (the job retries).
+        NOT_SUBMITTED: recorded and queued for the next on-chain batch (or awaiting a retry); txHash is null.
         PENDING: submitted on-chain; txHash is set; waiting for confirmation.
         CONFIRMED: seen on-chain at the required depth; earned points are now spendable.
         FAILED: gave up after the retry limit or the transaction was rejected; earned points are not credited.
@@ -1082,6 +1102,7 @@ components:
         network: { $ref: '#/components/schemas/Network' }
         txHash:
           type: [string, 'null']
+          description: Null while queued. Events sent in the same batch share one txHash.
           example: 9f2c5b1e0a7d4c3b8e6f1a2d3c4b5a69788776655443322110ffeeddccbbaa99
         explorerUrl:
           type: [string, 'null']

@@ -90,9 +90,11 @@ export const createCampaign = (body: S["CampaignInput"]) =>
 | Errors | Always `{ "error": { "code", "message", "details?" } }`. The UI switches on `code`, shows `message` |
 | Idempotency | `Idempotency-Key: <uuid>` **required** on join, earn and redeem. One UUID per user action, reused on retry. Same key + same body → original response (200). Same key + different body → 409 `IDEMPOTENCY_CONFLICT` |
 | Pagination | `?cursor=&limit=` → `{ items, nextCursor }`; `nextCursor: null` means the end |
-| Balances (decision b) | **Only confirmed points can be spent.** `spendable` = confirmed earned − redeemed; `pending` = earned but not yet confirmed; `total` = spendable + pending. The Redeem button uses `spendable` only; the UI shows `pending` as "confirming" |
-| Chain status | `chainTx.status`: `NOT_SUBMITTED` (job will retry submission) → `PENDING` (submitted on-chain, `txHash` set) → `CONFIRMED` (points become spendable) or `FAILED` (earned points not credited). Never show FAILED or PENDING as confirmed |
-| Polling | After earn or redeem, poll `GET /loyalty/events/{id}` every 5 s until `CONFIRMED` or `FAILED`, giving up after 3 minutes (leave it showing "confirming"), then refetch the balance |
+| Balances (decision b) | **Only confirmed points can be spent.** `spendable` = confirmed earned − redeemed; `pending` = earned but not yet confirmed (queued or confirming); `total` = spendable + pending. The Redeem button is enabled when `total` covers the threshold; the UI shows `pending` as "on the way" |
+| Batching | Earns are **queued** and sent on-chain in batches (when full, when `BATCH_WINDOW_MINUTES` ends, or at once when a redemption needs them). Redemptions are sent immediately. Events in one batch share a `txHash` |
+| Chain status | `chainTx.status`: `NOT_SUBMITTED` (queued for the next batch, or awaiting a retry; no `txHash`) → `PENDING` (sent, `txHash` set) → `CONFIRMED` (points become spendable) or `FAILED` (earned points not credited). Never show FAILED, PENDING or NOT_SUBMITTED as confirmed |
+| Polling | After a redeem, poll `GET /loyalty/events/{id}` every 5 s until `CONFIRMED` or `FAILED` (give up after 3 minutes). After an earn, don't poll: a queued earn can wait hours; show "Queued for Cardano" and refresh when the screen is reopened |
+| Redeem with pending points | 409 `POINTS_CONFIRMING` means the backend has just sent the customer's queued points. Show "Recording on Cardano… about a minute", poll the membership every 5 s until `balance.spendable >= rewardThreshold`, then call redeem again with a **new** `Idempotency-Key` |
 | Points calculation | Server only. Earn requests carry **no points field** (`additionalProperties: false`) |
 
 ---
@@ -165,6 +167,7 @@ export const createCampaign = (body: S["CampaignInput"]) =>
 | `NOT_FOUND` | "Not found" state (e.g. bad join code, unknown customer code) |
 | `CAMPAIGN_PAUSED` | Banner: "This campaign is paused" |
 | `INSUFFICIENT_POINTS` | Show `details.spendable` / `details.required` |
+| `POINTS_CONFIRMING` | Not an error to the user: show "Recording on Cardano… about a minute", wait for `spendable`, retry redeem with a new key (see §3) |
 | `IDEMPOTENCY_CONFLICT` | Should never appear in normal use; generate a fresh key and ask the user to retry |
 | `RATE_LIMITED`, `INTERNAL` | Toast and retry button |
 
@@ -207,12 +210,14 @@ interface BlockchainProvider {
 ```
 
 **Decision (b) flow in the backend:**
-- **Earn/redeem:**
-  - write the event in **one database transaction** (a redemption deducts from `spendable` at once);
-  - then **submit the anchoring transaction before responding** (short timeout);
-  - respond **201** with `chainTx.status = PENDING` and the `txHash` ("submitted on-chain"), or `NOT_SUBMITTED` if submission failed.
+- **Earn:** write the event in **one database transaction**, queue it, respond **201** with `chainTx.status = NOT_SUBMITTED` and no `txHash`.
+- **Redeem:**
+  - `spendable >= threshold`: deduct in one database transaction, send its transaction **immediately**, respond 201 (`PENDING` + `txHash`, or `NOT_SUBMITTED` if the send failed; the job retries);
+  - `spendable < threshold <= total`: deduct nothing, **flush the batch** holding this customer's queued earns now, respond 409 `POINTS_CONFIRMING`;
+  - otherwise 409 `INSUFFICIENT_POINTS`.
+- **Batcher:** sends queued earns as one `buildAnchorTx(events)` call when the batch reaches `BATCH_MAX_ACTIONS`, when `BATCH_WINDOW_MINUTES` has passed since the oldest queued earn, or on a redeem flush. Earns for the same membership merge into one action. All submissions still go through the single first-in, first-out submission queue. `BATCH_WINDOW_MINUTES` and `BATCH_MAX_ACTIONS` come from env, with defaults in `common/constants.ts`.
 - **Background job** (`@nestjs/schedule`, every few seconds):
-  - resubmits `NOT_SUBMITTED` events;
+  - retries events whose send failed;
   - asks `BlockchainProvider.getTxStatus` about each `PENDING` one;
   - marks it `CONFIRMED` once `confirmations >= CONFIRMATION_DEPTH` (earned points then move from pending to spendable);
   - marks it `FAILED` after the retry or time limit.
@@ -242,7 +247,7 @@ PW=testpass123 bash docs/api/smoke.sh                               # real backe
 PW=testpass123 WAIT_CONFIRM=0 B=http://127.0.0.1:4010 bash docs/api/smoke.sh   # Prism mock
 ```
 
-It registers a merchant, creates a campaign with a threshold of 2, joins as a customer, looks the customer up, and earns twice. It then **waits until both earns are CONFIRMED** (decision b: only confirmed points are spendable; up to ~2 minutes), redeems once, tries to redeem again (expects `INSUFFICIENT_POINTS`), and prints the chain status, the customer's progress and the dashboard metrics.
+It registers a merchant, creates a campaign with a threshold of 2, joins as a customer, looks the customer up, and earns twice (both queued). It then redeems straight away and expects `POINTS_CONFIRMING`, which flushes the batch; **waits until `spendable` covers the reward** (up to ~2 minutes); redeems again with a new key; tries a third redeem (expects `INSUFFICIENT_POINTS`); and prints the chain status, the customer's progress and the dashboard metrics. This exercises the batch and the redeem flush without waiting for the batch window.
 
 Against the mock (`B=http://127.0.0.1:4010`) every response is a static example and the mock keeps no state, so the second redeem succeeds there and prints `null` instead of `INSUFFICIENT_POINTS`. The run is still useful: it proves every request matches the contract. To see error responses on the mock, add the header `Prefer: code=409` (or 400, 401, 404).
 
@@ -261,6 +266,7 @@ Two-person team: who picks up which track is agreed over messaging as you go.
 
 **Open decisions that affect this map** (from the PRD):
 - ~~Ledger (a) or (b)~~ **Decided: (b)**, earned points spendable only after chain confirmation. No contract shape change; the field descriptions in `openapi.yaml` were updated.
+- ~~One transaction per action~~ **Decided 11 Dec: batched earns, immediate redemptions.** Contract change: earn now returns `NOT_SUBMITTED` (queued), and redeem can return 409 `POINTS_CONFIRMING`.
 - ~~Customer identifier~~ **Decided: email or phone, required at join** (the contract now requires `contact`). The demo uses pre-seeded data from `POST /dev/seed`; `customerCode` stays as the QR and counter lookup code.
 - ~~One or many campaigns~~ **Decided: multiple per business, no tier limits enforced** in the proof of concept.
 - ~~Chain model~~ **Decided: CIP-113 programmable points**, built with ContractsLibrary's CIP-113 helpers plus a fork of the Event-triggered assets module structure. It affects only the chain adapters and the `cardano/on-chain/` module, not the API.

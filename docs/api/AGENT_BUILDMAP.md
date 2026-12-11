@@ -129,17 +129,16 @@ Controller method names match the contract's `operationId`s (e.g. `CampaignsCont
 - [ ] `earnPoints` (decision **b**):
   - points computed **only** on the server from `earningRule` (PER_VISIT: `value`; PER_AMOUNT: `floor(purchaseAmountKes / value)`);
   - record the event in one DB transaction; the points count as **pending**, not spendable;
-  - **submit the anchoring transaction before responding** (short timeout);
-  - 201 with `chainTx.status` `PENDING` + `txHash` ("submitted on-chain"), or `NOT_SUBMITTED` if submission failed (the job retries).
+  - **queue it for the next batch**; respond 201 with `chainTx.status` `NOT_SUBMITTED` and `txHash` null.
 - [ ] `redeemReward`:
-  - deducts exactly `rewardThreshold` from **`spendable` (confirmed points only)**, immediately and inside one DB transaction;
-  - `INSUFFICIENT_POINTS` with `details.spendable` and `details.required`;
-  - creates a `Redemption` record;
-  - the redemption is then anchored like an earn, with retries, and is never reversed.
+  - `spendable >= rewardThreshold`: deduct exactly `rewardThreshold`, immediately and inside one DB transaction; create a `Redemption` record; **send its transaction immediately** (not batched), with retries; never reversed;
+  - `spendable < rewardThreshold <= total`: deduct nothing, **flush the batch holding this membership's queued earns now**, respond 409 `POINTS_CONFIRMING` with `details` `{ spendable, pending, required, retryAfterSeconds }`;
+  - otherwise 409 `INSUFFICIENT_POINTS` with `details` `{ spendable, pending, required }`.
+- [ ] **Batcher** (BUILDMAP §7): sends queued earns as one `buildAnchorTx(events)` when the batch reaches `BATCH_MAX_ACTIONS`, when `BATCH_WINDOW_MINUTES` has passed since the oldest queued earn, or on a redeem flush. Earns for the same membership merge into one on-chain action; every event in the batch gets the same `txHash`. All sends go through the single first-in, first-out submission queue. Add `BATCH_WINDOW_MINUTES` and `BATCH_MAX_ACTIONS` to `.env.example`, with defaults in `constants.ts` (window 180, max actions from the chain measurements, 10 until measured). Tests: full batch, window expiry, redeem flush, merge, a send failure retried.
 - [ ] Idempotency for join, earn and redeem: store `(key, request hash, response)`. Same key + same body → original response with 200. Same key + different body → 409 `IDEMPOTENCY_CONFLICT`. Missing key → 400 `VALIDATION_FAILED`.
 - [ ] `ChainAnchor` and **`BlockchainProvider`** interfaces (BUILDMAP §7) in `common/clients/chain/`, with **fake adapters**: a random 64-hex hash, the tx is "found" after ~10 s, and `FAKE_CHAIN_FAIL_RATE` makes some fail. Choose adapters by config (`CHAIN_ANCHOR`, `BLOCKCHAIN_PROVIDER`). No code outside the adapters names a vendor.
 - [ ] **Confirmation job** (`@nestjs/schedule`; interval, `CONFIRMATION_DEPTH`, retry and time limits in `constants.ts`):
-  - resubmits `NOT_SUBMITTED` events;
+  - retries events whose send failed (queued earns are the batcher's job, not this job's);
   - checks each `PENDING` one through `BlockchainProvider.getTxStatus`;
   - marks it `CONFIRMED` at the required depth (earned points move pending → spendable);
   - marks it `FAILED` at the limit (earned points never credited).
@@ -205,7 +204,8 @@ Credit the library in the README: what was used, what was forked, what is new.
 just -f backend/Justfile test            # unit and contract tests pass, including response validation
 just build && just test                  # root: aiken check, off-chain tests, devnet end-to-end (from C1/C2 on)
 PW=testpass123 bash docs/api/smoke.sh    # against your running backend: every step succeeds; the script
-                                         # waits for the earns to confirm, then the second redeem prints INSUFFICIENT_POINTS
+                                         # earns print NOT_SUBMITTED, the first redeem POINTS_CONFIRMING,
+                                         # then it waits, redeems, and the last redeem prints INSUFFICIENT_POINTS
 ```
 
 ---
@@ -247,21 +247,24 @@ Run the mock while developing: `npx @stoplight/prism-cli mock docs/api/openapi.y
 - [ ] `/campaigns`, `/campaigns/new` and `/campaigns/:id`: list, create, pause or resume, QR code rendering `campaign.joinUrl`.
 - [ ] `/profile`.
 - [ ] `/join/:joinCode` (no login): campaign info, name, **email or phone (required; a toggle between the two)**, **consent checkbox**; store `customerToken` in localStorage; then `/me`.
-- [ ] `/me`: customer QR (`customer.qrPayload`), **confirmed points and points confirming** (e.g. "8 points · 2 confirming"), progress bar (confirmed segment solid, confirming segment striped or lighter), rewards available, recent activity.
+- [ ] `/me`: customer QR (`customer.qrPayload`), **confirmed points and pending points** (e.g. "8 points · 2 on the way"), progress bar (confirmed segment solid, pending segment striped or lighter), rewards available, recent activity.
 
 **CP2: Sat 12 Dec 13:00 EAT**
 - [ ] `/counter` (**the most important screen**):
   1. scan the customer's QR or type the code → `lookupCustomer`;
   2. choose the membership;
-  3. **Earn** (amount input only when the rule is PER_AMOUNT) / **Redeem** (enabled only when `balance.spendable >= rewardThreshold`).
+  3. **Earn** (amount input only when the rule is PER_AMOUNT) / **Redeem** (enabled when `balance.total >= rewardThreshold`).
 - [ ] **One new `Idempotency-Key` (UUID) per button press, reused on automatic retry.** Disable the button while the request is in flight.
-- [ ] **Confirmation UX (decision b):**
-  - after earn, show "Submitted to Cardano · confirming…" with the tx link;
-  - poll `getEvent` every 5 s until `CONFIRMED` or `FAILED` (stop after 3 minutes, leaving it "confirming"), then refetch the membership;
-  - on `CONFIRMED`, animate the points into the confirmed total ("Confirmed ✓");
+- [ ] **Chain status UX (decision b + batching):**
+  - after earn, show "+N points · queued for Cardano" and **don't poll** (a queued earn can wait for the batch window); the membership's `pending` shows them;
+  - on `/activity` and `/me`, each event shows its `ChainStatusBadge`; refresh on screen open;
   - on `FAILED`, show "Couldn't record on Cardano. These points weren't added." with a retry hint.
-- [ ] Redeem stays disabled while `spendable < rewardThreshold`; when pending points would cover the gap, say so: "2 points still confirming, usually under a minute".
-- [ ] `ChainStatusBadge` component: NOT_SUBMITTED ("Queued") / PENDING ("Confirming") / CONFIRMED ("Confirmed") / FAILED ("Failed"), plus an explorer link when `explorerUrl` is set. **Never show PENDING or FAILED as confirmed.**
+- [ ] **Redeem flow:**
+  - Redeem is disabled only when `total < rewardThreshold`;
+  - 201: show the reward as redeemed, then poll `getEvent` every 5 s until `CONFIRMED` or `FAILED` (stop after 3 minutes);
+  - 409 `POINTS_CONFIRMING`: not an error. Show "Recording on Cardano… about a minute" (`details.retryAfterSeconds`), poll the membership (`lookupCustomer`) every 5 s until `balance.spendable >= rewardThreshold`, then call redeem again **with a new `Idempotency-Key`**. Give up after 3 minutes with "Still recording, try again shortly";
+  - 409 `INSUFFICIENT_POINTS`: show `details.spendable` / `details.required`.
+- [ ] `ChainStatusBadge` component: NOT_SUBMITTED ("Queued") / PENDING ("Confirming") / CONFIRMED ("Confirmed") / FAILED ("Failed"), plus an explorer link when `explorerUrl` is set. **Never show NOT_SUBMITTED, PENDING or FAILED as confirmed.**
 - [ ] `/dashboard` (`getMerchantOverview`) and `/activity` (`listEvents`, cursor pagination).
 
 **CP3: Sat 12 Dec 22:00 EAT**
@@ -292,7 +295,7 @@ just -f frontend/Justfile test     # component and logic tests pass
 Then click through the full end-to-end flow manually against the mock (CP1, CP2) or the real backend (CP3+):
 1. register → create campaign → open the QR link in another browser profile;
 2. join → `/me`;
-3. back as the merchant: `/counter` → earn twice (points show as confirming) → wait for "Confirmed ✓" → redeem → second redeem blocked → dashboard updates.
+3. back as the merchant: `/counter` → earn twice (points show as queued) → redeem (shows "Recording on Cardano…", then completes on its own) → redeem again blocked → dashboard updates.
 
 ---
 

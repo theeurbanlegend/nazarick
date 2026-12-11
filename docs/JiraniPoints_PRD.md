@@ -95,7 +95,8 @@ Proposed pricing to test with merchants. These are **not validated market rates*
 | Other variable cost | Hosting and Demeter provider share |
 | **Margin** | Revenue − chain cost − other variable cost |
 
-- **Keep chain cost low by batching:** anchor many loyalty events in one transaction (e.g. every few minutes or every N events) rather than one transaction per purchase. Then chain cost grows with the number of batches, not the number of customers.
+- **Keep chain cost low by batching:** earns are recorded in batches (sent when full, when the window of a few hours ends, or immediately when a redemption needs them), rather than one transaction per purchase. Chain cost then grows with the number of batches plus a small cost per action. Measured on devnet: one action alone costs ≈0.35–0.51 ADA. The extra cost per action inside a batch is still being measured; to keep chain costs under ~30% of a KSh 1,500 subscription for a shop with ~330 actions a month, it needs to be ≤ ~0.025 ADA. If it isn't, pricing carries the difference (a monthly stamp allowance per tier, a small fee above it).
+- **Per-customer deposit:** each customer position locks ≈1.2 ADA as min-ADA (a deposit, not a fee). A membership token minted at join keeps the position alive after full redemption, so the deposit is never stranded; it doubles as a verifiable membership card.
 - **Break-even:** fixed monthly costs ÷ average margin per paying merchant = paying merchants needed. Show this as one number in the pitch.
 
 ## Differentiation
@@ -212,13 +213,13 @@ Each user story has an acronym and number for easy reference (e.g. **MUS-1.2**).
 - **Acceptance criteria:**
   - The backend checks the campaign is active and applies the earning rule. **Points are calculated on the server; the browser can't choose an arbitrary amount.**
   - An immutable earning event is recorded, and the customer's updated balance is returned.
-  - The event's transaction is submitted to Cardano preprod before the response returns, and the UI shows "Submitted to Cardano". The new points show as **confirming** until a background job sees the transaction confirmed; then they become spendable.
+  - The event is queued for the next Cardano preprod batch, and the UI shows "Queued for Cardano". The new points show as **pending** until a background job sees the batch confirmed; then they become spendable.
   - Retrying the same request doesn't award points twice (idempotency key).
 
 **SUS-1.3:** *As a staff member, I want to redeem a reward for a customer who has reached the threshold, so that they get their reward exactly once.* (FR-07)
 
 - **Acceptance criteria:**
-  - The backend checks the **spendable (confirmed)** balance against the threshold before redeeming; points still confirming don't count.
+  - The backend checks the **spendable (confirmed)** balance against the threshold before redeeming. If pending points would cover the gap, it sends them on-chain at once and the app completes the redemption automatically once they confirm.
   - The deduction takes effect immediately; the redemption is then anchored on-chain.
   - Duplicate or replayed redemption requests are rejected.
   - Insufficient points produce a clear message, not a failed transaction.
@@ -312,10 +313,12 @@ This section describes the architecture and the approach, tools and tech used to
 
 Blockchain confirmation takes longer than a normal API response, so the product shows a pending state and never double-awards points on retry. The flow:
 
-1. **Earn:** the backend validates the request, calculates the points, records the event, and **submits its Cardano transaction before responding**. The response acknowledges the transaction as **submitted on-chain** (`PENDING`, with a `txHash`). If the provider rejects the submission or is unreachable, the event is `NOT_SUBMITTED` and the background job retries it.
+1. **Earn:** the backend validates the request, calculates the points, records the event and **queues it for the next on-chain batch** (`NOT_SUBMITTED`, no `txHash` yet). A batch is sent when it is full, when the batch window ends (`BATCH_WINDOW_MINUTES`), or straight away when a redemption needs that customer's queued points. Earns for the same membership in one batch merge into one on-chain action. Once sent, the batch's events are `PENDING` and share one `txHash`.
 2. **Confirm:** a background job regularly asks the blockchain provider (Demeter, or any other, through a `BlockchainProvider` interface) for each pending transaction's status. Once it is seen at the required confirmation depth, the event becomes `CONFIRMED` and its points move from **pending** to **spendable**. After the retry limit, or if the chain rejects the transaction, it becomes `FAILED` and the points are never credited.
-3. **Redeem:** checks the **spendable (confirmed)** balance only. The deduction takes effect immediately, so the reward can be handed over and the same points can't be redeemed twice. The redemption is then anchored the same way, with retries, and is never reversed.
-4. **Frontend:** shows confirmed and confirming points separately (e.g. "8 points · 2 confirming"). It gives live status after each earn ("Submitted to Cardano" → "Confirmed ✓"), and disables Redeem with a short explanation while the needed points are still confirming.
+3. **Redeem:** checks the **spendable (confirmed)** balance only. The deduction takes effect immediately, so the reward can be handed over and the same points can't be redeemed twice. The redemption is sent on-chain straight away (not batched), with retries, and is never reversed. If confirmed points fall short but confirmed + pending points cover the reward, nothing is deducted: the backend sends that customer's queued batch at once and answers `POINTS_CONFIRMING`; the app waits for confirmation (about a minute) and redeems automatically.
+4. **Frontend:** shows confirmed and pending points separately (e.g. "8 points · 2 on the way"). After an earn it shows "Queued for Cardano" → "Confirming" → "Confirmed ✓". Redeem is enabled whenever the total covers the reward; if some of those points are still pending, the counter shows "Recording on Cardano… about a minute" and completes on its own.
+
+**Why batching:** with one transaction per purchase, chain fees (≈0.35–0.51 ADA each, measured on devnet) would exceed a Growth subscription several times over. Batching spreads the fixed cost of a transaction over many actions. The batch window and maximum batch size are environment settings (`BATCH_WINDOW_MINUTES`, `BATCH_MAX_ACTIONS`), so a live demo can use a window of a minute or two while production uses hours.
 
 Balance fields in the API: `spendable` (confirmed earned − redeemed), `pending` (earned, not yet confirmed) and `total` (spendable + pending).
 
@@ -367,7 +370,7 @@ Starting point for the backend; adapt it to the chosen stack. Either derive bala
 | Admin | GET /admin/merchants, PATCH /admin/merchants/{merchantId}, GET /admin/chain-failures |
 | Dev only | POST /dev/seed |
 
-Changes from this PRD's first draft: customers join by **join code** rather than internal campaign ID; customers read their own data through `/customer/me` with a **customer token** rather than a guessable ID in the URL; added a public campaign page, customer lookup by code, session restore, customer and event lists, health, admin and seed endpoints. Earn, redeem and join require an `Idempotency-Key` header. Balances expose `total`, `pending` and `spendable`, so the ledger decision doesn't change the API.
+Changes from this PRD's first draft: customers join by **join code** rather than internal campaign ID; customers read their own data through `/customer/me` with a **customer token** rather than a guessable ID in the URL; added a public campaign page, customer lookup by code, session restore, customer and event lists, health, admin and seed endpoints. Earn, redeem and join require an `Idempotency-Key` header. Balances expose `total`, `pending` and `spendable`, so the ledger decision doesn't change the API shape. Batching added one error code, `POINTS_CONFIRMING`, for a redemption that has to wait for pending points.
 
 ## Cardano integration
 

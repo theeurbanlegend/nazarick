@@ -18,32 +18,28 @@ J=$(curl -s -X POST $B/public/campaigns/$CODE/join -H "Idempotency-Key: $(uuid)"
   -d '{"displayName":"Otieno","contact":{"type":"PHONE","value":"+2547'$(printf '%08d' $RANDOM$RANDOM | cut -c1-8)'"},"consent":true}')
 CT=$(echo $J | jq -r .customerToken); CC=$(echo $J | jq -r .customer.customerCode)
 
-# Staff: lookup → earn ×2 → wait for confirmation → redeem → redeem again (must fail)
+# Staff: lookup → earn ×2 (queued) → redeem (flushes the batch) → wait → redeem → redeem again (must fail)
 MEM=$(curl -s "$B/customers/lookup?code=$CC" -H "Authorization: Bearer $T" | jq -r '.memberships[0].membership.id')
-EARNS=""
+redeem() { curl -s -X POST $B/loyalty/redeem -H "Authorization: Bearer $T" -H "Idempotency-Key: $(uuid)" \
+  -H 'content-type: application/json' -d '{"membershipId":"'$MEM'"}'; }
 for i in 1 2; do
   E=$(curl -s -X POST $B/loyalty/earn -H "Authorization: Bearer $T" -H "Idempotency-Key: $(uuid)" \
     -H 'content-type: application/json' -d '{"membershipId":"'$MEM'"}')
-  echo $E | jq -c '{balance: .membership.balance, chain: .event.chainTx.status}'
-  EARNS="$EARNS $(echo $E | jq -r .event.id)"
+  echo $E | jq -c '{balance: .membership.balance, chain: .event.chainTx.status}'   # expect NOT_SUBMITTED
 done
 
-# Decision (b): earned points are spendable only once confirmed. Wait for both earns (max ~2 min).
+# Decision (b) + batching: the earns are queued, so the first redeem flushes them and returns POINTS_CONFIRMING.
 # Set WAIT_CONFIRM=0 against the Prism mock, which keeps no state.
+redeem | jq -r .error.code   # expect POINTS_CONFIRMING
 if [ "${WAIT_CONFIRM:-1}" = 1 ]; then
-  for ID in $EARNS; do
-    for t in $(seq 1 24); do
-      S=$(curl -s $B/loyalty/events/$ID -H "Authorization: Bearer $T" | jq -r .chainTx.status)
-      [ "$S" = CONFIRMED ] && { echo "earn $ID: CONFIRMED"; break; }
-      [ "$S" = FAILED ] && { echo "earn $ID: FAILED"; exit 1; }
-      sleep 5
-    done
+  for t in $(seq 1 24); do
+    SP=$(curl -s "$B/customers/lookup?code=$CC" -H "Authorization: Bearer $T" | jq -r '.memberships[0].membership.balance.spendable')
+    [ "$SP" -ge 2 ] 2>/dev/null && { echo "spendable: $SP"; break; }
+    sleep 5
   done
 fi
-R=$(curl -s -X POST $B/loyalty/redeem -H "Authorization: Bearer $T" -H "Idempotency-Key: $(uuid)" \
-  -H 'content-type: application/json' -d '{"membershipId":"'$MEM'"}'); echo $R | jq -c '.membership.balance'
-curl -s -X POST $B/loyalty/redeem -H "Authorization: Bearer $T" -H "Idempotency-Key: $(uuid)" \
-  -H 'content-type: application/json' -d '{"membershipId":"'$MEM'"}' | jq -r .error.code   # expect INSUFFICIENT_POINTS
+R=$(redeem); echo $R | jq -c '.membership.balance'
+redeem | jq -r .error.code   # expect INSUFFICIENT_POINTS
 
 # Chain status and views
 curl -s $B/loyalty/events/$(echo $R | jq -r .event.id) -H "Authorization: Bearer $T" | jq -c .chainTx
