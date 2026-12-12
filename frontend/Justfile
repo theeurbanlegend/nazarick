@@ -1,0 +1,13 @@
+# JiraniPoints web app (Next.js). Runs on :3001 so the backend can keep :3000.
+
+dev:
+    npm run dev -- -p 3001
+
+build:
+    npm run build
+
+lint:
+    npm run lint
+
+start:
+    npm run start -- -p 3001
