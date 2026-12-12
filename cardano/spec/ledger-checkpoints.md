@@ -1,5 +1,7 @@
 # Ledger checkpoints: specification
 
+> **Superseded on 12 Dec 2026 (22:17)** by per-customer CIP-113 points tokens in batch transactions ([`loyalty-points.md`](loyalty-points.md)). This design was built, deployed on preprod and measured; it's archived on the branch `archive/ledger-checkpoints`. Why it was replaced: the PRD, "Chain cost and the chain model".
+
 Status: **K2 complete** (11 Dec 2026).
 - §2–§4 and §6's proof shape are decided, and the costs (§8) are measured on the devnet.
 - The K1 validator is written (`validators/checkpoint.ak`).

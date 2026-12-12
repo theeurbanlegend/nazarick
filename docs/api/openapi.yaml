@@ -16,14 +16,14 @@ info:
       `IDEMPOTENCY_CONFLICT`.
     - Lists are cursor-paginated: `?cursor=&limit=` → `{ items, nextCursor }`.
     - Ledger decision (b): earned points become spendable only once the
-      Cardano checkpoint that records them is CONFIRMED.
-    - Checkpoints: the ledger is kept off-chain and checkpointed to Cardano.
-      Each checkpoint is one transaction carrying the Merkle roots of all
-      balances and of the events since the previous checkpoint. A checkpoint
-      is committed when the checkpoint window ends (empty windows are
-      skipped), or early ("express") when a redemption needs that customer's
-      pending points. A background job queries the chain and moves each
-      checkpoint's events to CONFIRMED (or FAILED).
+      Cardano batch transaction that mints them is CONFIRMED.
+    - Points on Cardano: each membership's points are a CIP-113 programmable
+      token held in its own on-chain position. Earns mint and redemptions burn.
+    - Batches: events are queued and sent in batch transactions, each
+      covering many positions. A batch is sent when enough actions are waiting
+      to fill a transaction, or when the oldest waiting event reaches the
+      maximum age. There is no early ("express") batch. A background job
+      queries the chain and moves each batch's events to CONFIRMED.
     - Every loyalty event carries a `chainTx` whose status moves
       NOT_SUBMITTED (queued) → PENDING → CONFIRMED | FAILED. Poll
       `GET /loyalty/events/{eventId}` to follow it.
@@ -313,18 +313,18 @@ paths:
               schema: { $ref: '#/components/schemas/CustomerLoyalty' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
 
-  /customer/me/memberships/{membershipId}/proof:
+  /customer/me/memberships/{membershipId}/holding:
     get:
       tags: [customer]
-      operationId: getBalanceProof
-      summary: Proof that a membership's confirmed balance is in the latest Cardano checkpoint
+      operationId: getTokenHolding
+      summary: The membership's points token on Cardano ("Verify on Cardano")
       description: |
-        Returns a two-level Merkle Patricia Forestry proof (membership → shop
-        subtree → state root) and the confirmed checkpoint it belongs to. `verified` is the server's own check of the proof
-        against the root read from the checkpoint on-chain. Anyone can repeat
-        the check independently: the response is the downloadable receipt.
-        Only balances in a CONFIRMED checkpoint have a proof; points still
-        pending are not included.
+        Reads the membership's on-chain position and returns the points token
+        it holds, with an explorer link, so the customer can see their points
+        on Cardano. `matchesLedger` is the server's check that the on-chain
+        quantity equals the balance of the membership's CONFIRMED events.
+        404 if the membership has no confirmed position yet (its first batch
+        hasn't confirmed).
       security:
         - customerToken: []
       parameters:
@@ -337,7 +337,7 @@ paths:
           description: OK
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/BalanceProof' }
+              schema: { $ref: '#/components/schemas/TokenHolding' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
 
@@ -373,15 +373,16 @@ paths:
         the request never carries a points amount. `purchaseAmountKes` is
         required when the rule type is PER_AMOUNT and ignored for PER_VISIT.
 
-        The event is recorded and queued for the next checkpoint:
+        The event is recorded and queued for the next batch:
         `event.chainTx.status` is NOT_SUBMITTED and `txHash` is null. When the
-        checkpoint is submitted the status becomes PENDING with `txHash` set
-        (the checkpoint transaction), then CONFIRMED. The new points count in
-        `balance.pending` until the transaction is CONFIRMED, then move to
-        `balance.spendable` (decision b). If a checkpoint fails, its events
-        are queued again for the next one (NOT_SUBMITTED with `errorCode`
-        set), so the points stay pending rather than being lost. Poll the
-        event to follow it.
+        batch is submitted the status becomes PENDING with `txHash` set (the
+        batch transaction, which mints the points into the membership's
+        position), then CONFIRMED. The new points count in `balance.pending`
+        until then, and move to `balance.spendable` once CONFIRMED (decision
+        b). A batch can take up to the maximum batch age (24 hours by
+        default). If a batch fails, its events are queued again for the next
+        one (NOT_SUBMITTED with `errorCode` set), so the points stay pending
+        rather than being lost.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -415,18 +416,16 @@ paths:
         Deducts exactly `rewardThreshold` points from the spendable
         (confirmed) balance, immediately, so the reward can be handed over at
         the counter and the same points can't be redeemed twice. The redemption
-        is recorded in the next scheduled checkpoint (NOT_SUBMITTED → PENDING →
+        is burned on-chain in the next batch (NOT_SUBMITTED → PENDING →
         CONFIRMED) and is never reversed.
 
         When the spendable balance is below the threshold:
         - if spendable + pending covers it, nothing is deducted and the call
           fails with 409 `POINTS_CONFIRMING` (`details`: spendable, pending,
-          required, retryAfterSeconds). If the business still has express
-          checkpoints left this month, one is committed now and
-          `retryAfterSeconds` is about a minute; otherwise it is the time
-          until the next scheduled checkpoint. The client polls the
-          membership and calls redeem again, with a new `Idempotency-Key`, once
-          `balance.spendable` covers the threshold;
+          required, retryAfterSeconds). `retryAfterSeconds` estimates when the
+          batch carrying those points will have confirmed; nothing is sent
+          early. The client can call redeem again, with a new
+          `Idempotency-Key`, once `balance.spendable` covers the threshold;
         - otherwise it fails with 409 `INSUFFICIENT_POINTS`.
         Fails with 409 `CAMPAIGN_PAUSED` if the campaign is paused.
       parameters:
@@ -592,7 +591,7 @@ paths:
     get:
       tags: [admin]
       operationId: listChainFailures
-      summary: Events whose checkpoint failed and that have not confirmed since (AUS-1.2)
+      summary: Events whose batch failed and that have not confirmed since (AUS-1.2)
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
@@ -1122,10 +1121,10 @@ components:
       type: string
       enum: [NOT_SUBMITTED, PENDING, CONFIRMED, FAILED]
       description: |
-        NOT_SUBMITTED: recorded and queued for the next checkpoint (or awaiting a retry); txHash is null.
-        PENDING: its checkpoint is submitted on-chain; txHash is set; waiting for confirmation.
+        NOT_SUBMITTED: recorded and queued for the next batch (or awaiting a retry); txHash is null.
+        PENDING: its batch is submitted on-chain; txHash is set; waiting for confirmation.
         CONFIRMED: seen on-chain at the required depth; earned points are now spendable.
-        FAILED: kept for events from before failed checkpoints requeued their events; earned points are not credited. A checkpoint that fails now returns its events to NOT_SUBMITTED, with errorCode set.
+        FAILED: reserved; earned points are not credited. A batch that fails returns its events to NOT_SUBMITTED, with errorCode set.
 
     ChainTx:
       type: object
@@ -1135,7 +1134,7 @@ components:
         network: { $ref: '#/components/schemas/Network' }
         txHash:
           type: [string, 'null']
-          description: Null while queued. All events in the same checkpoint share its txHash.
+          description: Null while queued. All events in the same batch share its txHash.
           example: 9f2c5b1e0a7d4c3b8e6f1a2d3c4b5a69788776655443322110ffeeddccbbaa99
         explorerUrl:
           type: [string, 'null']
@@ -1147,72 +1146,48 @@ components:
           type: [string, 'null']
           description: |
             Short machine code for the last chain failure, e.g. PROVIDER_UNAVAILABLE, TX_REJECTED.
-            Set on a NOT_SUBMITTED event whose checkpoint failed and that waits for the next one (or when FAILED); null once CONFIRMED.
+            Set on a NOT_SUBMITTED event whose batch failed and that waits for the next one (or when FAILED); null once CONFIRMED.
 
-    Checkpoint:
+    TokenHolding:
       type: object
-      required: [epoch, txHash, explorerUrl, stateRoot, eventsRoot, confirmedAt]
-      properties:
-        epoch: { type: integer, example: 42 }
-        txHash: { type: string, example: 9f2c5b1e0a7d4c3b8e6f1a2d3c4b5a69788776655443322110ffeeddccbbaa99 }
-        explorerUrl: { type: string, format: uri }
-        stateRoot:
-          type: string
-          description: 32-byte root of all balances (hex), as stored in the checkpoint datum.
-          example: 225a4599b804ba53745538c83bfa699ecf8077201b61484c91171f5910a4a8f9
-        eventsRoot:
-          type: string
-          description: 32-byte root of the events in this checkpoint (hex).
-        confirmedAt: { type: string, format: date-time }
-
-    MpfProof:
-      description: Merkle Patricia Forestry inclusion proof, in the JSON form of @aiken-lang/merkle-patricia-forestry.
-      type: array
-      items: { type: object }
-
-    BalanceProof:
-      type: object
-      description: |
-        Two-level proof. The state tree's leaves are shop subtree roots; each
-        shop subtree's leaves are membership balances. Verify `membership`
-        against `shopRoot`, then `shop` against `checkpoint.stateRoot`.
-      required: [membershipId, checkpoint, shopRoot, shop, membership, verified]
+      required: [membershipId, network, policyId, assetName, quantity, membershipToken, positionAddress, utxoRef, explorerUrl, confirmedBalance, matchesLedger, asOf]
       properties:
         membershipId: { type: string }
-        checkpoint: { $ref: '#/components/schemas/Checkpoint' }
-        shopRoot:
+        network: { $ref: '#/components/schemas/Network' }
+        policyId:
           type: string
-          description: Root of this business's subtree (hex), as committed in this checkpoint.
-        shop:
-          type: object
-          required: [key, proof]
-          description: Proves `shopRoot` is the value at `key` in the tree whose root is `checkpoint.stateRoot`.
-          properties:
-            key:
-              type: string
-              description: blake2b_256 of the business ID (hex). No personal data.
-            proof: { $ref: '#/components/schemas/MpfProof' }
-        membership:
-          type: object
-          required: [key, value, proof]
-          description: Proves `value` is at `key` in the shop subtree whose root is `shopRoot`.
-          properties:
-            key:
-              type: string
-              description: blake2b_256 of the membership ID (hex). No personal data.
-            value:
-              type: object
-              required: [balance]
-              description: |
-                The membership's balance as recorded in this checkpoint (all
-                events up to and including it). It can differ from the live
-                `Balance` while newer events wait for the next checkpoint.
-              properties:
-                balance: { type: integer, example: 8 }
-            proof: { $ref: '#/components/schemas/MpfProof' }
-        verified:
+          description: Policy ID of the platform's CIP-113 points token (hex).
+        assetName:
+          type: string
+          description: Asset name of this campaign's points (hex).
+        quantity:
+          type: integer
+          description: Points held in the membership's on-chain position.
+          example: 8
+        membershipToken:
           type: boolean
-          description: The server's check of both proofs against the on-chain stateRoot.
+          description: Whether the position also holds the campaign's membership token (minted at join, never burned).
+        positionAddress:
+          type: string
+          description: Bech32 address of the membership's position. Its owner credential is derived from internal IDs; no personal data.
+        utxoRef:
+          type: string
+          description: The position's current UTxO, as `txHash#index`.
+          example: 9f2c5b1e0a7d4c3b8e6f1a2d3c4b5a69788776655443322110ffeeddccbbaa99#3
+        explorerUrl:
+          type: string
+          format: uri
+        confirmedBalance:
+          type: integer
+          description: Balance of the membership's CONFIRMED events in the ledger (earned minus redeemed).
+          example: 8
+        matchesLedger:
+          type: boolean
+          description: True when `quantity` equals `confirmedBalance`.
+        asOf:
+          type: string
+          format: date-time
+          description: When the position was read from the chain.
 
     EventType:
       type: string
@@ -1333,3 +1308,4 @@ components:
           type: array
           items: { $ref: '#/components/schemas/AdminMerchant' }
         nextCursor: { type: [string, 'null'] }
+

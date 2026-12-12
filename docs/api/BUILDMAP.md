@@ -91,11 +91,11 @@ export const createCampaign = (body: S["CampaignInput"]) =>
 | Idempotency | `Idempotency-Key: <uuid>` **required** on join, earn and redeem. One UUID per user action, reused on retry. Same key + same body → original response (200). Same key + different body → 409 `IDEMPOTENCY_CONFLICT` |
 | Pagination | `?cursor=&limit=` → `{ items, nextCursor }`; `nextCursor: null` means the end |
 | Balances (decision b) | **Only confirmed points can be spent.** `spendable` = confirmed earned − redeemed; `pending` = earned but not yet confirmed (queued or confirming); `total` = spendable + pending. The Redeem button is enabled when `total` covers the threshold; the UI shows `pending` as "on the way" |
-| Checkpoints | The ledger is off-chain and **checkpointed** to Cardano: one transaction per window (`CHECKPOINT_WINDOW_MINUTES`, default 60; 2 for the demo) carrying the roots of all balances and events. Empty windows are skipped. Earns and redemptions are both recorded in the next checkpoint; all events in a checkpoint share its `txHash`. A redemption that needs pending points can trigger an **express** checkpoint, capped per shop per month |
-| Chain status | `chainTx.status`: `NOT_SUBMITTED` (queued for the next checkpoint, or awaiting a retry; no `txHash`) → `PENDING` (checkpoint submitted, `txHash` set) → `CONFIRMED` (points become spendable) or `FAILED` (earned points not credited). Never show FAILED, PENDING or NOT_SUBMITTED as confirmed |
-| Polling | Don't poll after an earn or a redeem: either can wait up to a checkpoint window. Show "Queued for Cardano" and refresh when the screen is reopened. The reward is handed over as soon as redeem returns 201 |
-| Redeem with pending points | 409 `POINTS_CONFIRMING`. If `details.retryAfterSeconds` ≤ 180, an express checkpoint is on its way: show "Recording on Cardano… about a minute", poll the membership every 5 s until `balance.spendable >= rewardThreshold`, then call redeem again with a **new** `Idempotency-Key`. If it's longer (the shop's express allowance is used up), show "These points confirm at the next checkpoint, in about N minutes" and don't auto-retry |
-| Verify on Cardano | `GET /customer/me/memberships/{membershipId}/proof` returns the latest confirmed checkpoint containing the balance, the proof and `verified`. Offer the JSON as a downloadable receipt |
+| Batches | Each membership's points are a CIP-113 token on Cardano. Joins, earns and redemptions are **queued** and sent in batch transactions: when enough actions are waiting to fill one (`BATCH_MAX_ACTIONS`), or when the oldest has waited `BATCH_MAX_AGE_MINUTES` (default 1440; 2 for the demo). All events in a batch share its `txHash`. There is no express path |
+| Chain status | `chainTx.status`: `NOT_SUBMITTED` (queued for the next batch, or awaiting a retry; no `txHash`) → `PENDING` (batch submitted, `txHash` set) → `CONFIRMED` (points become spendable) or `FAILED` (earned points not credited). Never show FAILED, PENDING or NOT_SUBMITTED as confirmed |
+| Polling | Don't poll after an earn or a redeem: either can wait up to the maximum batch age (hours in production). Show "Queued for Cardano" and refresh when the screen is reopened. The reward is handed over as soon as redeem returns 201 |
+| Redeem with pending points | 409 `POINTS_CONFIRMING`, with `details.retryAfterSeconds` estimating when the batch will have confirmed. If it's ≤ 180 (e.g. the demo's short batch age): show "Recording on Cardano…", poll the membership every 5 s until `balance.spendable >= rewardThreshold`, then redeem again with a **new** `Idempotency-Key`. If longer: show "These points will be on Cardano in about N hours; redeem on the next visit" and don't auto-retry |
+| Verify on Cardano | `GET /customer/me/memberships/{membershipId}/holding` returns the customer's points token: quantity on-chain, policy ID and asset name, the position, an explorer link, and `matchesLedger` |
 | Points calculation | Server only. Earn requests carry **no points field** (`additionalProperties: false`) |
 
 ---
@@ -120,7 +120,7 @@ export const createCampaign = (body: S["CampaignInput"]) =>
 | 11 | `getPublicCampaign` | GET `/public/campaigns/{joinCode}` | none | | CUS-1.1 (join page) | P0 | CP1 |
 | 12 | `joinCampaign` | POST `/public/campaigns/{joinCode}/join` | none | ✓ | CUS-1.1 · FR-04/05 | P0 | CP1 |
 | 13 | `getCustomerLoyalty` | GET `/customer/me` | customer | | CUS-1.2 · FR-08 | P0 | CP1 |
-| 13b | `getBalanceProof` | GET `/customer/me/memberships/{membershipId}/proof` | customer | | CUS-1.3 (Verify on Cardano) | P0 | CP3 (fake proof from CP2) |
+| 13b | `getTokenHolding` | GET `/customer/me/memberships/{membershipId}/holding` | customer | | CUS-1.3 (Verify on Cardano) | P0 | CP3 (fake proof from CP2) |
 | 14 | `lookupCustomer` | GET `/customers/lookup?code=` | merchant | | SUS-1.1 · FR-05 | P0 | CP2 |
 | 15 | `earnPoints` | POST `/loyalty/earn` | merchant | ✓ | SUS-1.2 · FR-06/10/12 | P0 | CP2 |
 | 16 | `redeemReward` | POST `/loyalty/redeem` | merchant | ✓ | SUS-1.3 · FR-07/10/12 | P0 | CP2 |
@@ -139,7 +139,7 @@ export const createCampaign = (body: S["CampaignInput"]) =>
 - `GET /customers/:customerId/loyalty` became `GET /customer/me` with `X-Customer-Token`: a guessable ID in the URL would expose other customers' data.
 - Added `GET /customers/lookup?code=`: staff scan a QR and need the membership ID for earn and redeem.
 - Added `GET /auth/me`, `GET /merchant/customers`, `GET /loyalty/events` (list), `GET /health`, `/admin/*` and `/dev/seed`.
-- Added `GET /customer/me/memberships/{membershipId}/proof` (11 Dec, checkpoint model): "Verify on Cardano" and the downloadable proof receipt.
+- Added `GET /customer/me/memberships/{membershipId}/holding` (12 Dec, token model; replaces the 11 Dec proof endpoint): "Verify on Cardano" shows the customer's points token.
 
 ---
 
@@ -158,7 +158,7 @@ export const createCampaign = (body: S["CampaignInput"]) =>
 | `/activity` | Event history | 18 | Chain status and explorer link per row |
 | `/join/:joinCode` | Customer join | 11 → 12 | Save `customerToken`; then go to `/me` |
 | `/me` | Customer card (QR, points, progress) | 13, (17) | QR renders `customer.qrPayload` |
-| `/me/verify/:membershipId` | Verify on Cardano | 13b | Checkpoint epoch and explorer link, `verified` badge, download receipt |
+| `/me/verify/:membershipId` | Verify on Cardano | 13b | Points on-chain, token, explorer link, `matchesLedger` badge; download receipt |
 | `/admin` | Admin | 22–24 | P2 |
 
 **Error code → UI behaviour (frontend):**
@@ -197,9 +197,9 @@ The build days are Fri 11, Sat 12 and Sun 13 Dec; submission is **Sun 13 Dec 18:
 **Chain anchoring sits behind one interface.** Build the fake first, so the full status lifecycle exists from CP2 even before real Cardano work lands:
 
 ```ts
-// Builds and signs the checkpoint transaction (uses the repo's off-chain package)
+// Builds and signs one batch transaction: creates positions, mints and burns points (uses the repo's off-chain package)
 interface ChainAnchor {
-  buildCheckpointTx(header: CheckpointHeader): Promise<{ txCbor: string; txHash: string }>;
+  buildBatchTx(actions: BatchAction[]): Promise<{ txCbor: string; txHash: string }>;
 }
 
 // Talks to "a blockchain", never to a named vendor. Demeter is one adapter; others can be swapped in by config.
@@ -208,30 +208,23 @@ interface BlockchainProvider {
   getTxStatus(txHash: string): Promise<{ found: boolean; confirmations: number }>;
 }
 
-// CheckpointHeader = { epoch, prevHeaderHash, stateRoot, eventsRoot }  (roots only; no personal data)
+// BatchAction = { membershipId, ownerCredential, assetName, delta, createPosition }  (one per position per batch; no personal data)
 // Fake adapters: FakeChainAnchor + FakeBlockchainProvider (found after ~10 s; FAKE_CHAIN_FAIL_RATE makes some fail)
 // Real adapters (CP3): CardanoChainAnchor + DemeterBlockchainProvider (Blockfrost-compatible API on preprod)
 ```
 
-**Ledger and checkpoints in the backend (decision b):**
-- **Earn:** write the event in **one database transaction**, respond **201** with `chainTx.status = NOT_SUBMITTED` and no `txHash`. The event waits for the next checkpoint.
+**Ledger and batches in the backend (decision b):**
+- **Join:** queues a "create position" action (membership token, no points).
+- **Earn:** write the event in **one database transaction**, respond **201** with `chainTx.status = NOT_SUBMITTED` and no `txHash`.
 - **Redeem:**
-  - `spendable >= threshold`: deduct in one database transaction, respond 201 (`NOT_SUBMITTED`); the redemption is recorded in the next checkpoint and never reversed;
-  - `spendable < threshold <= total`: deduct nothing, respond 409 `POINTS_CONFIRMING`. If the business has express checkpoints left this month (`EXPRESS_CHECKPOINTS_PER_MONTH`), commit one now (`retryAfterSeconds` ≈ 60); otherwise `retryAfterSeconds` = time to the next scheduled checkpoint;
+  - `spendable >= threshold`: deduct in one database transaction, respond 201 (`NOT_SUBMITTED`); the points are burned in the next batch and the redemption is never reversed;
+  - `spendable < threshold <= total`: deduct nothing, respond 409 `POINTS_CONFIRMING` with `retryAfterSeconds` estimated from the batch rule. Nothing is sent early;
   - otherwise 409 `INSUFFICIENT_POINTS`.
-- **Checkpoint builder** (replaces any batcher):
-  - every `CHECKPOINT_WINDOW_MINUTES`, if any event is waiting (empty windows are skipped), or on an express request;
-  - assigns the waiting events to a new `Checkpoint` (epoch = last + 1), rebuilds the state tree (per-shop subtrees under one root; leaf key from the membership ID, value = balance including this checkpoint's events) and the events tree, and calls `buildCheckpointTx`;
-  - **only one checkpoint in flight**: the next one waits until the previous one is `CONFIRMED` (each spends the previous state UTxO). All submissions go through the single first-in, first-out submission queue;
-  - keeps what's needed to serve proofs for the latest confirmed checkpoint (rebuild the trees deterministically from the events with `checkpoint.epoch <= N`, or store a snapshot).
-- **Background job** (`@nestjs/schedule`, every few seconds):
-  - asks `BlockchainProvider.getTxStatus` about the `PENDING` checkpoint;
-  - once `confirmations >= CONFIRMATION_DEPTH`, marks the checkpoint and all its events `CONFIRMED` (earned points move from pending to spendable);
-  - if the checkpoint is rejected or times out, rebuilds it with the same epoch and resubmits; events are never confirmed without a confirmed checkpoint;
-  - depth, interval, limits and the defaults for `CHECKPOINT_WINDOW_MINUTES` (60) and `EXPRESS_CHECKPOINTS_PER_MONTH` live in `common/constants.ts`; the env overrides them.
-- **Proofs:** `getBalanceProof` serves the membership's leaf and proof from the latest **confirmed** checkpoint, and checks it against the root read from the on-chain datum (`verified`).
+- **Batch builder:** sends a batch when queued actions ≥ `BATCH_MAX_ACTIONS` or the oldest ≥ `BATCH_MAX_AGE_MINUTES`; merges each membership's queued events into one net action; **one batch in flight**, through the single first-in, first-out submission queue. A failed batch requeues all its events; a batch lost to a rollback is re-posted.
+- **Background job** (`@nestjs/schedule`, every few seconds): checks the `PENDING` batch with `BlockchainProvider.getTxStatus`; at `CONFIRMATION_DEPTH`, marks the batch and its events `CONFIRMED` (earned points move from pending to spendable).
+- **Holdings:** `getTokenHolding` reads the membership's position from the chain and compares it with the confirmed ledger (`matchesLedger`).
 - Store `(idempotencyKey, request hash, response)` so replays return the original response.
-- **Never** put personal data on-chain: checkpoints carry only roots, and tree keys derive from internal IDs.
+- **Never** put personal data on-chain: position owners are salted hashes of internal IDs.
 - `CHAIN_ANCHOR=fake|cardano` and `BLOCKCHAIN_PROVIDER=fake|demeter` env switches, so the demo can fall back to fake if preprod misbehaves on the day.
 
 **Contract tests:** validate every response in the backend's test suite against `docs/api/openapi.yaml` (e.g. an OpenAPI response-validator middleware enabled in tests and dev). A drift then fails the backend's own tests instead of breaking the frontend at a checkpoint.
@@ -255,7 +248,7 @@ PW=testpass123 bash docs/api/smoke.sh                               # real backe
 PW=testpass123 WAIT_CONFIRM=0 B=http://127.0.0.1:4010 bash docs/api/smoke.sh   # Prism mock
 ```
 
-It registers a merchant, creates a campaign with a threshold of 2, joins as a customer, looks the customer up, and earns twice (both queued). It then redeems straight away and expects `POINTS_CONFIRMING`, which triggers an express checkpoint; **waits until `spendable` covers the reward** (up to ~2 minutes); redeems again with a new key; tries a third redeem (expects `INSUFFICIENT_POINTS`); fetches the customer's balance proof (expects `verified: true`); and prints the chain status, the customer's progress and the dashboard metrics. This exercises checkpoints, the express lane and proofs without waiting for the checkpoint window.
+It registers a merchant, creates a campaign with a threshold of 2, joins as a customer, looks the customer up, and earns twice (both queued). It then redeems straight away and expects `POINTS_CONFIRMING`; **waits until `spendable` covers the reward** (up to ~5 minutes; run the backend with `BATCH_MAX_AGE_MINUTES=2`); redeems again with a new key; tries a third redeem (expects `INSUFFICIENT_POINTS`); fetches the customer's token holding (expects `matchesLedger: true`); and prints the chain status, the customer's progress and the dashboard metrics.
 
 Against the mock (`B=http://127.0.0.1:4010`) every response is a static example and the mock keeps no state, so the second redeem succeeds there and prints `null` instead of `INSUFFICIENT_POINTS`. The run is still useful: it proves every request matches the contract. To see error responses on the mock, add the header `Prefer: code=409` (or 400, 401, 404).
 
@@ -268,15 +261,16 @@ Two-person team: who picks up which track is agreed over messaging as you go.
 | Track | Branch |
 |---|---|
 | Contract (`docs/api/openapi.yaml`) | `main`, via `contract/*` PRs |
-| Backend API, database, idempotency, chain adapters **and the checkpoint validator** (`cardano/on-chain/`, `cardano/off-chain/`, `cardano/spec/ledger-checkpoints.md`; milestones K0–K3 in AGENT_BUILDMAP §3) | `feat/backend` |
+| Backend API, database, idempotency, chain adapters **and the CIP-113 points module** (`cardano/on-chain/`, `cardano/off-chain/`, `cardano/spec/loyalty-points.md`; milestones T0–T3 in AGENT_BUILDMAP §3) | `feat/backend` |
 | Frontend app, API abstraction, QR scan/render | `feat/frontend` |
 | Demo data, README, pitch | `main` |
 
 **Open decisions that affect this map** (from the PRD):
 - ~~Ledger (a) or (b)~~ **Decided: (b)**, earned points spendable only after chain confirmation. No contract shape change; the field descriptions in `openapi.yaml` were updated.
-- ~~One transaction per action~~ **Decided 11 Dec: checkpoints.** The ledger is off-chain and checkpointed hourly (2 minutes in the demo); earns and redemptions both wait for the next checkpoint; express checkpoints are capped per shop. Contract changes: earn and redeem return `NOT_SUBMITTED` (queued), redeem can return 409 `POINTS_CONFIRMING`, and `getBalanceProof` was added.
+- ~~One transaction per action~~ **Decided 12 Dec: batch transactions** (by fill or age; 2 minutes in the demo), no express path. Earn and redeem return `NOT_SUBMITTED` (queued), redeem can return 409 `POINTS_CONFIRMING`, and `getTokenHolding` serves "Verify on Cardano".
 - ~~Customer identifier~~ **Decided: email or phone, required at join** (the contract now requires `contact`). The demo uses pre-seeded data from `POST /dev/seed`; `customerCode` stays as the QR and counter lookup code.
 - ~~One or many campaigns~~ **Decided: multiple per business, no tier limits enforced** in the proof of concept.
-- ~~Chain model~~ **Decided 11 Dec (revised 20:13): off-chain ledger checkpointed to Cardano**, replacing per-customer CIP-113 positions after devnet measurements (PRD, "Chain cost and the checkpoint model"). On-chain: a thread token plus a checkpoint validator; issuer key from ContractsLibrary Settings.
-- ~~Custody~~ **Decided: the platform operates the ledger in v1; balances are verifiable against public checkpoints, with proof receipts.** Self-custody claim (CIP-113) and merchant-led recovery are v2.
+- ~~Chain model~~ **Decided 12 Dec (22:17): per-customer CIP-113 points tokens**, reversing the 11 Dec ledger checkpoints (archived on `archive/ledger-checkpoints`). See the PRD, "Chain cost and the chain model". Issuer key from ContractsLibrary Settings.
+- ~~Custody~~ **Decided: keyless placeholder owners** under issuer-authorised, rule-bound actions. Self-custody claim is v2.
+
 
