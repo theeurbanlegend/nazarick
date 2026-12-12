@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ChainClientsModule } from './common/clients/chain/chain-clients.module';
-import { NODE_ENV_TEST } from './common/constants';
 import { AuthGuard } from './common/guards/auth.guard';
 import { AppConfigModule } from './config/config.module';
 import { DatabaseModule } from './database/database.module';
@@ -18,8 +17,6 @@ import { LedgerModule } from './modules/ledger/ledger.module';
 import { LoyaltyModule } from './modules/loyalty/loyalty.module';
 import { MerchantModule } from './modules/merchant/merchant.module';
 import { PublicModule } from './modules/public/public.module';
-
-const isTest = process.env.NODE_ENV === NODE_ENV_TEST;
 
 @Module({
   imports: [
