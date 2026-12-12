@@ -4,19 +4,27 @@ import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
 
+/** Copies a campaign's full join link and confirms with a toast. Returns whether it worked. */
+export async function copyJoinLink(url: string): Promise<boolean> {
+  const link = new URL(url, window.location.origin).toString();
+  try {
+    await navigator.clipboard.writeText(link);
+    toast.success("Join link copied", { description: link });
+    return true;
+  } catch {
+    toast.error("Couldn't copy automatically", { description: link });
+    return false;
+  }
+}
+
 /** Join code with a copy button (copies the full join link). */
 export function CopyJoinCode({ code, url }: { code: string; url: string }) {
   const [copied, setCopied] = useState(false);
 
   async function copy() {
-    const link = new URL(url, window.location.origin).toString();
-    try {
-      await navigator.clipboard.writeText(link);
+    if (await copyJoinLink(url)) {
       setCopied(true);
-      toast.success("Join link copied", { description: link });
       window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      toast.error("Couldn't copy automatically", { description: link });
     }
   }
 

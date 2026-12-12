@@ -1,11 +1,7 @@
+import { issuedPoints, redeemedPoints } from "./ledger";
 import { DEMO_ACCOUNT, MOCK_LATENCY_MS, STORAGE_KEYS } from "@/lib/constants";
 import type { Api } from "./api";
-import {
-  buildDemoCampaign,
-  buildDemoEvents,
-  DEMO_BUSINESS_ID,
-  DEMO_MEMBER_COUNT,
-} from "./mock-seed";
+import { loyaltySnapshot, memberCounts, toWireCampaign } from "./mock-store";
 import {
   ApiError,
   type AuthResponse,
@@ -125,23 +121,26 @@ function normaliseProfile(input: BusinessProfileInput): BusinessProfileInput {
   };
 }
 
+/** Public business details for the customer pages (mock mode). */
+export function mockPublicBusiness(businessId: string): Business | null {
+  return load().accounts.find((a) => a.business?.id === businessId)?.business ?? null;
+}
+
 function simulatedFailure(): ApiError | null {
   if (typeof window === "undefined" || window.sessionStorage.getItem(FAIL_FLAG) !== "1") return null;
   return new ApiError("INTERNAL", "Something went wrong on our side. Please try again.", 500);
 }
 
-/** Loyalty data for a business. Only the demo merchant has history. */
+/** Loyalty data for a business, from the shared mock store (see mock-store.ts). */
 function loyaltyData(businessId: string): { campaigns: Campaign[]; events: LoyaltyEvent[] } {
-  if (businessId !== DEMO_BUSINESS_ID) return { campaigns: [], events: [] };
-  const now = Date.now();
-  return { campaigns: [buildDemoCampaign(now, DEMO_MEMBER_COUNT)], events: buildDemoEvents(now) };
+  const { campaigns, events, memberships } = loyaltySnapshot(businessId, Date.now());
+  const members = memberCounts(events, memberships);
+  return { campaigns: campaigns.map((c) => toWireCampaign(c, members.get(c.id) ?? 0)), events };
 }
 
 function overviewFrom(campaigns: Campaign[], events: LoyaltyEvent[]): MerchantOverview {
-  const issued = events.filter((e) => e.pointsDelta > 0).reduce((sum, e) => sum + e.pointsDelta, 0);
-  const redeemed = events
-    .filter((e) => e.type === "REDEEM")
-    .reduce((sum, e) => sum - e.pointsDelta, 0);
+  const issued = events.reduce((sum, e) => sum + issuedPoints(e), 0);
+  const redeemed = events.reduce((sum, e) => sum + redeemedPoints(e), 0);
   const count = (status: LoyaltyEvent["chainTx"]["status"]) =>
     events.filter((e) => e.chainTx.status === status).length;
   return {

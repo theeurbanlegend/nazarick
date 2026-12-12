@@ -33,6 +33,8 @@ interface SessionContextValue extends SessionState {
   signIn: (auth: AuthResponse, options: { remember: boolean; ownerName?: string }) => void;
   signOut: () => void;
   setBusiness: (business: Business) => void;
+  /** Saves the owner's name on this device (the API has no owner-name field). */
+  setOwnerName: (name: string) => void;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -141,9 +143,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setState((s) => ({ ...s, business }));
   }, []);
 
+  const setOwnerName = useCallback((name: string) => {
+    setState((s) => {
+      if (s.user) rememberOwnerName(s.user.id, name);
+      return { ...s, ownerName: name };
+    });
+  }, []);
+
   const value = useMemo(
-    () => ({ ...state, signIn, signOut, setBusiness }),
-    [state, signIn, signOut, setBusiness],
+    () => ({ ...state, signIn, signOut, setBusiness, setOwnerName }),
+    [state, signIn, signOut, setBusiness, setOwnerName],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

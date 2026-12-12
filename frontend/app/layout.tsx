@@ -36,9 +36,14 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
+    // Browser extensions (e.g. focus-visible polyfills) add attributes to <html>
+    // before React hydrates; this silences only <html>'s own attribute diffs.
+    // data-scroll-behavior lets Next turn off smooth scrolling during route changes.
     <html
       lang="en-KE"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      data-scroll-behavior="smooth"
+      suppressHydrationWarning
     >
       <body className="flex min-h-full flex-col">
         <Providers>{children}</Providers>

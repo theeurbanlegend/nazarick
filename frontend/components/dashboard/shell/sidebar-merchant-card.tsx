@@ -16,7 +16,7 @@ export function SidebarMerchantCard({ onNavigate }: { onNavigate?: () => void })
       onClick={onNavigate}
       className="group flex items-center gap-3 rounded-xl border border-line bg-canvas p-2.5 transition-colors hover:border-forest-100 hover:bg-forest-50"
     >
-      <MerchantAvatar name={name} />
+      <MerchantAvatar name={name} logoUrl={business?.logoUrl} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-semibold text-ink">{name}</span>
         <span className="block truncate text-xs text-muted">

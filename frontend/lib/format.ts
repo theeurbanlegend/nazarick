@@ -42,3 +42,19 @@ export function weekdayShort(t: number): string {
 export function fullDate(t: number): string {
   return new Date(t).toLocaleDateString("en-KE", { weekday: "long", day: "numeric", month: "long" });
 }
+
+/** "12 Dec 2026". */
+export function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-KE", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** "KSh 1,500". */
+export function formatKes(amount: number): string {
+  return `KSh ${numberFormat.format(amount)}`;
+}
+
+/** "+254722418305" → "0722 418 305" (other formats are returned unchanged). */
+export function formatPhoneKe(e164: string): string {
+  const m = /^\+254(\d{3})(\d{3})(\d{3})$/.exec(e164);
+  return m ? `0${m[1]} ${m[2]} ${m[3]}` : e164;
+}

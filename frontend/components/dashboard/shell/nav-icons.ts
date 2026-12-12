@@ -1,5 +1,7 @@
 import {
   ChartNoAxesColumnIncreasing,
+  CirclePlus,
+  TicketCheck,
   Gift,
   LayoutDashboard,
   Megaphone,
@@ -14,6 +16,8 @@ export const NAV_ICONS: Record<DashboardNavKey, LucideIcon> = {
   overview: LayoutDashboard,
   campaigns: Megaphone,
   customers: Users,
+  earn: CirclePlus,
+  redeem: TicketCheck,
   transactions: ReceiptText,
   rewards: Gift,
   analytics: ChartNoAxesColumnIncreasing,

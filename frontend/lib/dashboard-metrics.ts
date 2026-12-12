@@ -1,3 +1,4 @@
+import { isRedemption, issuedPoints, isVisit } from "@/api/ledger";
 import type { Campaign, LoyaltyEvent } from "@/api/types";
 
 /**
@@ -44,9 +45,7 @@ function startOfDay(t: number) {
   return d.getTime();
 }
 
-const isVisit = (e: LoyaltyEvent) => e.type === "EARN";
-const isRedemption = (e: LoyaltyEvent) => e.type === "REDEEM";
-const issued = (e: LoyaltyEvent) => (e.pointsDelta > 0 ? e.pointsDelta : 0);
+const issued = issuedPoints;
 
 function percentChange(current: number, previous: number): Comparison["delta"] {
   if (previous === 0) return current === 0 ? 0 : null;

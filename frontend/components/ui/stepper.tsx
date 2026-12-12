@@ -6,11 +6,13 @@ interface StepperProps {
   /** Zero-based index of the active step. */
   current: number;
   className?: string;
+  /** Accessible name of the progress list. */
+  label?: string;
 }
 
-export function Stepper({ steps, current, className }: StepperProps) {
+export function Stepper({ steps, current, className, label = "Sign-up progress" }: StepperProps) {
   return (
-    <ol className={cn("flex items-center gap-2", className)} aria-label="Sign-up progress">
+    <ol className={cn("flex items-center gap-2", className)} aria-label={label}>
       {steps.map((label, i) => {
         const done = i < current;
         const active = i === current;
