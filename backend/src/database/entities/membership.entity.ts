@@ -35,4 +35,12 @@ export class Membership {
 
   @CreateDateColumn({ type: 'timestamptz' })
   joinedAt!: Date;
+
+  /** The batch that creates this membership's on-chain position, or the first to carry it. */
+  @Column({ type: 'uuid', nullable: true })
+  positionBatchId!: string | null;
+
+  /** When the position was confirmed on-chain. Until then the membership waits for a batch. */
+  @Column({ type: 'timestamptz', nullable: true })
+  positionConfirmedAt!: Date | null;
 }

@@ -217,6 +217,21 @@ export interface Checkpoint {
   confirmedAt: string;
 }
 
+export interface TokenHolding {
+  membershipId: string;
+  network: string;
+  policyId: string;
+  assetName: string;
+  quantity: number;
+  membershipToken: boolean;
+  positionAddress: string;
+  utxoRef: string;
+  explorerUrl: string | null;
+  confirmedBalance: number;
+  matchesLedger: boolean;
+  asOf: string;
+}
+
 export interface BalanceProof {
   membershipId: string;
   checkpoint: Checkpoint;

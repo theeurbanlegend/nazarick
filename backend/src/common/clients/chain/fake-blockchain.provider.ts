@@ -30,11 +30,18 @@ export class FakeBlockchainProvider implements BlockchainProvider {
     if (this.random() < this.options.failRate) {
       return Promise.reject(new TxRejectedError('Simulated chain rejection'));
     }
-    const { txHash, datums } = JSON.parse(
+    const { txHash, datums, positions } = JSON.parse(
       Buffer.from(txCbor, 'hex').toString('utf8'),
     ) as FakeTx;
     this.state.submittedAt.set(txHash, this.now());
     this.state.datums.set(txHash, datums);
+    positions?.forEach(({ key, points }, outputIndex) =>
+      this.state.positions.set(key, {
+        points: BigInt(points),
+        txHash,
+        outputIndex,
+      }),
+    );
     // Once a test gives the fake a chain head, every submission moves it on.
     const header = datums.length ? decodeHeaderDatum(datums[0]) : null;
     if (this.state.head && header) this.state.head = { header, txHash };

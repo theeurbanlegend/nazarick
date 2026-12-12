@@ -4,7 +4,7 @@ import {
   PAGINATION,
 } from '../src/common/constants';
 import { API, createTestApp } from './support/app';
-import { checkpointAndConfirm } from './support/checkpoints';
+import { batchAndConfirm } from './support/checkpoints';
 import { resetDatabase } from './support/db';
 import {
   bearer,
@@ -374,7 +374,7 @@ describe('Admin and dev seed', () => {
       expect(before.body.chain.pending).toBeGreaterThanOrEqual(1);
       expect(before.body.recentEvents.length).toBeGreaterThan(0);
 
-      await checkpointAndConfirm(ctx.app);
+      await batchAndConfirm(ctx.app);
       const after = await ctx.http
         .get(`${API}/merchant/overview`)
         .set(bearer(token));

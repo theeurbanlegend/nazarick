@@ -7,7 +7,7 @@ import {
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { CHAIN, NODE_ENV_TEST } from '../../common/constants';
 import { AppConfig } from '../../config/app-config.service';
-import { ChainAnchoringService } from './chain-anchoring.service';
+import { LedgerAnchoring } from './ledger-anchoring';
 
 @Injectable()
 export class ChainConfirmationJob
@@ -17,7 +17,7 @@ export class ChainConfirmationJob
   private running = false;
 
   constructor(
-    private readonly anchoring: ChainAnchoringService,
+    private readonly anchoring: LedgerAnchoring,
     private readonly scheduler: SchedulerRegistry,
     private readonly config: AppConfig,
   ) {}

@@ -27,6 +27,7 @@ describe('createChainAnchor', () => {
         CARDANO_NETWORK: 'preprod',
         DEMETER_API_KEY: 'key',
         ISSUER_MNEMONIC: 'word '.repeat(24).trim(),
+        PLATFORM_OWNER_SALT: 'salt',
       }) as never,
     );
     expect(anchor).toBeInstanceOf(CardanoChainAnchor);
@@ -40,6 +41,7 @@ describe('createChainAnchor', () => {
           CARDANO_NETWORK: 'devnet',
           DEMETER_API_KEY: 'key',
           ISSUER_MNEMONIC: 'words',
+          PLATFORM_OWNER_SALT: 'salt',
         }) as never,
       ),
     ).toThrow(/public network/);
@@ -49,8 +51,17 @@ describe('createChainAnchor', () => {
 describe('env for CHAIN_ANCHOR=cardano', () => {
   it('requires the issuer mnemonic and the Demeter key', () => {
     expect(() => validateEnv({ ...base, CHAIN_ANCHOR: 'cardano' })).toThrow(
-      /ISSUER_MNEMONIC[\s\S]*DEMETER_API_KEY/,
+      /ISSUER_MNEMONIC[\s\S]*DEMETER_API_KEY[\s\S]*PLATFORM_OWNER_SALT/,
     );
+    expect(() =>
+      validateEnv({
+        ...base,
+        CHAIN_ANCHOR: 'cardano',
+        CHAIN_MODEL: 'checkpoints',
+        ISSUER_MNEMONIC: 'words',
+        DEMETER_API_KEY: 'key',
+      }),
+    ).not.toThrow();
   });
 
   it('treats a blank mnemonic as missing', () => {

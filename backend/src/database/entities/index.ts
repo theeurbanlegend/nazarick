@@ -1,5 +1,6 @@
 import { Business } from './business.entity';
 import { Campaign } from './campaign.entity';
+import { ChainBatch } from './chain-batch.entity';
 import { ChainTransaction } from './chain-transaction.entity';
 import { Checkpoint } from './checkpoint.entity';
 import { Customer } from './customer.entity';
@@ -12,6 +13,7 @@ import { User } from './user.entity';
 export {
   Business,
   Campaign,
+  ChainBatch,
   ChainTransaction,
   Checkpoint,
   Customer,
@@ -30,6 +32,7 @@ export const ENTITIES = [
   Membership,
   LoyaltyEvent,
   Checkpoint,
+  ChainBatch,
   ChainTransaction,
   Redemption,
   IdempotencyRecord,
