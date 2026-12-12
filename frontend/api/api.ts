@@ -3,14 +3,18 @@ import type {
   AuthResponse,
   Business,
   BusinessProfileInput,
+  Campaign,
+  CampaignStatus,
+  EventPage,
+  ListEventsParams,
   LoginRequest,
+  MerchantOverview,
   RegisterRequest,
 } from "./types";
 
 /**
  * One method per operation in docs/api/openapi.yaml.
- * Stage 1 covers auth and the business profile; later stages extend this
- * interface (campaigns, loyalty, merchant overview) as screens need them.
+ * It grows as screens need operations; nothing here goes beyond the contract.
  *
  * Every method rejects with `ApiError`.
  */
@@ -23,4 +27,10 @@ export interface Api {
   me(token: string): Promise<AuthMe>;
   /** PUT /business/profile */
   updateBusinessProfile(token: string, body: BusinessProfileInput): Promise<Business>;
+  /** GET /merchant/overview */
+  getMerchantOverview(token: string): Promise<MerchantOverview>;
+  /** GET /campaigns */
+  listCampaigns(token: string, status?: CampaignStatus): Promise<{ items: Campaign[] }>;
+  /** GET /loyalty/events (newest first, cursor-paginated) */
+  listEvents(token: string, params?: ListEventsParams): Promise<EventPage>;
 }

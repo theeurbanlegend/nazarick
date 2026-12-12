@@ -1,10 +1,19 @@
 import { DEMO_ACCOUNT, MOCK_LATENCY_MS, STORAGE_KEYS } from "@/lib/constants";
 import type { Api } from "./api";
 import {
+  buildDemoCampaign,
+  buildDemoEvents,
+  DEMO_BUSINESS_ID,
+  DEMO_MEMBER_COUNT,
+} from "./mock-seed";
+import {
   ApiError,
   type AuthResponse,
   type Business,
   type BusinessProfileInput,
+  type Campaign,
+  type LoyaltyEvent,
+  type MerchantOverview,
   type User,
 } from "./types";
 
@@ -12,7 +21,15 @@ import {
  * In-browser stand-in for the backend, implementing the same `Api` interface.
  * Data lives in localStorage so a demo survives reloads. Clearly mock-only:
  * no network calls and no blockchain activity.
+ *
+ * To see error states, run `sessionStorage.setItem("jp.mock.fail", "1")` in the
+ * browser console; data reads then fail with INTERNAL until it's removed.
  */
+
+const FAIL_FLAG = "jp.mock.fail";
+const EVENTS_PAGE_DEFAULT = 20;
+const EVENTS_PAGE_MAX = 100;
+const RECENT_EVENTS_MAX = 10;
 
 interface MockAccount {
   user: User;
@@ -108,6 +125,41 @@ function normaliseProfile(input: BusinessProfileInput): BusinessProfileInput {
   };
 }
 
+function simulatedFailure(): ApiError | null {
+  if (typeof window === "undefined" || window.sessionStorage.getItem(FAIL_FLAG) !== "1") return null;
+  return new ApiError("INTERNAL", "Something went wrong on our side. Please try again.", 500);
+}
+
+/** Loyalty data for a business. Only the demo merchant has history. */
+function loyaltyData(businessId: string): { campaigns: Campaign[]; events: LoyaltyEvent[] } {
+  if (businessId !== DEMO_BUSINESS_ID) return { campaigns: [], events: [] };
+  const now = Date.now();
+  return { campaigns: [buildDemoCampaign(now, DEMO_MEMBER_COUNT)], events: buildDemoEvents(now) };
+}
+
+function overviewFrom(campaigns: Campaign[], events: LoyaltyEvent[]): MerchantOverview {
+  const issued = events.filter((e) => e.pointsDelta > 0).reduce((sum, e) => sum + e.pointsDelta, 0);
+  const redeemed = events
+    .filter((e) => e.type === "REDEEM")
+    .reduce((sum, e) => sum - e.pointsDelta, 0);
+  const count = (status: LoyaltyEvent["chainTx"]["status"]) =>
+    events.filter((e) => e.chainTx.status === status).length;
+  return {
+    customerCount: new Set(events.map((e) => e.customerId)).size,
+    pointsIssued: issued,
+    pointsRedeemed: redeemed,
+    pointsOutstanding: issued - redeemed,
+    rewardsRedeemed: events.filter((e) => e.type === "REDEEM").length,
+    activeCampaigns: campaigns.filter((c) => c.status === "ACTIVE").length,
+    chain: {
+      pending: count("PENDING") + count("NOT_SUBMITTED"),
+      failed: count("FAILED"),
+      confirmed: count("CONFIRMED"),
+    },
+    recentEvents: events.slice(0, RECENT_EVENTS_MAX),
+  };
+}
+
 const unauthenticated = () =>
   new ApiError("UNAUTHENTICATED", "Your session has ended. Please log in again.", 401);
 
@@ -173,6 +225,39 @@ export function createMockApi(): Api {
       account.business = { ...account.business, ...normaliseProfile(body) };
       save(db);
       return delay(account.business);
+    },
+
+    async getMerchantOverview(token) {
+      const account = accountForToken(load(), token);
+      if (!account?.business) return fail(unauthenticated());
+      const failure = simulatedFailure();
+      if (failure) return fail(failure);
+      const { campaigns, events } = loyaltyData(account.business.id);
+      return delay(overviewFrom(campaigns, events));
+    },
+
+    async listCampaigns(token, status) {
+      const account = accountForToken(load(), token);
+      if (!account?.business) return fail(unauthenticated());
+      const failure = simulatedFailure();
+      if (failure) return fail(failure);
+      const { campaigns } = loyaltyData(account.business.id);
+      return delay({ items: status ? campaigns.filter((c) => c.status === status) : campaigns });
+    },
+
+    async listEvents(token, params = {}) {
+      const account = accountForToken(load(), token);
+      if (!account?.business) return fail(unauthenticated());
+      const failure = simulatedFailure();
+      if (failure) return fail(failure);
+      let { events } = loyaltyData(account.business.id);
+      if (params.campaignId) events = events.filter((e) => e.campaignId === params.campaignId);
+      if (params.membershipId) events = events.filter((e) => e.membershipId === params.membershipId);
+      const limit = Math.min(Math.max(params.limit ?? EVENTS_PAGE_DEFAULT, 1), EVENTS_PAGE_MAX);
+      const start = params.cursor ? Number(params.cursor) || 0 : 0;
+      const items = events.slice(start, start + limit);
+      const next = start + limit < events.length ? String(start + limit) : null;
+      return delay({ items, nextCursor: next });
     },
   };
 }

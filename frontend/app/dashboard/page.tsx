@@ -1,13 +1,8 @@
 import type { Metadata } from "next";
-import { DashboardPreviewShell } from "@/components/dashboard/dashboard-preview-shell";
-import { RequireSession } from "@/components/dashboard/require-session";
+import { OverviewScreen } from "@/components/dashboard/overview/overview-screen";
 
-export const metadata: Metadata = { title: "Dashboard" };
+export const metadata: Metadata = { title: "Overview" };
 
-export default function DashboardPage() {
-  return (
-    <RequireSession>
-      <DashboardPreviewShell />
-    </RequireSession>
-  );
+export default function DashboardOverviewPage() {
+  return <OverviewScreen />;
 }

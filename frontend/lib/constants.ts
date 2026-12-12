@@ -15,7 +15,27 @@ export const ROUTES = {
   register: "/register",
   forgotPassword: "/forgot-password",
   dashboard: "/dashboard",
+  campaigns: "/dashboard/campaigns",
+  newCampaign: "/dashboard/campaigns/new",
+  customers: "/dashboard/customers",
+  transactions: "/dashboard/transactions",
+  rewards: "/dashboard/rewards",
+  analytics: "/dashboard/analytics",
+  settings: "/dashboard/settings",
 } as const;
+
+/** Sidebar order. Icons are mapped in components/dashboard/shell/nav-icons.ts. */
+export const DASHBOARD_NAV = [
+  { key: "overview", label: "Overview", href: ROUTES.dashboard },
+  { key: "campaigns", label: "Campaigns", href: ROUTES.campaigns },
+  { key: "customers", label: "Customers", href: ROUTES.customers },
+  { key: "transactions", label: "Transactions", href: ROUTES.transactions },
+  { key: "rewards", label: "Rewards", href: ROUTES.rewards },
+  { key: "analytics", label: "Analytics", href: ROUTES.analytics },
+  { key: "settings", label: "Settings", href: ROUTES.settings },
+] as const;
+
+export type DashboardNavKey = (typeof DASHBOARD_NAV)[number]["key"];
 
 export const LANDING_ANCHORS = {
   howItWorks: "how-it-works",
@@ -29,6 +49,7 @@ export const STORAGE_KEYS = {
   session: "jp.session",
   ownerNames: "jp.ownerNames",
   mockDb: "jp.mock.db",
+  readNotifications: "jp.notifications.read",
 } as const;
 
 /** Mock-mode demo account (seeded by api/mock-api.ts). */
