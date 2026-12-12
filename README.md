@@ -68,11 +68,77 @@ just -f cardano/Justfile test-off-chain
 
 The scaffold is wired to IOG's [contracts-library](https://github.com/input-output-hk/contracts-library), the way `cardano-init --contracts-library` sets a project up, so `cardano-init doctor` (run from `cardano/`) treats it as a contracts-library project. The versions are pinned and bumped together: `input-output-hk/contracts-library-aiken` v0.1.0 in `cardano/on-chain/aiken.toml`, and `@contracts-library/meshjs` 0.2.0 in `cardano/off-chain/package.json`. Note that the package requires Node 22 or later.
 
-The checkpoint ledger reads its issuer key from a **Settings** instance launched from the library (see [Ledger checkpoints](#ledger-checkpoints)). The Settings validator ships precompiled in `@contracts-library/meshjs`, so it isn't in `cardano/blueprint/plutus.json`; `ledger-deploy` launches it. The library is pre-release and not audited: its behavior and script hashes may change between v0.x versions.
+The checkpoint ledger reads its issuer key from a **Settings** instance launched from the library (see [Ledger checkpoints](#ledger-checkpoints-previous-model)). The Settings validator ships precompiled in `@contracts-library/meshjs`, so it isn't in `cardano/blueprint/plutus.json`; `ledger-deploy` launches it. The library is pre-release and not audited: its behavior and script hashes may change between v0.x versions.
 
-The gift-card example that `cardano-init` generates (a one-shot mint and a `redeem` validator gated by a Settings pause flag) has been removed, along with its off-chain bindings and spec. The project's only validator is `checkpoint`.
+The gift-card example that `cardano-init` generates (a one-shot mint and a `redeem` validator gated by a Settings pause flag) has been removed, along with its off-chain bindings and spec. The project's validators are the points module (`loyalty_points`) and the earlier `checkpoint`.
 
-## Ledger checkpoints
+## Loyalty points token
+
+Each membership's points are a [CIP-113](https://cips.cardano.org/cip/CIP-0113) programmable token held in its own on-chain position. The design, rules, tests and measured costs are in [`cardano/spec/loyalty-points.md`](cardano/spec/loyalty-points.md).
+
+- **One position per (customer, campaign):** a UTxO at the CIP-113 base script whose owner is `blake2b_224(PLATFORM_OWNER_SALT ‖ customerId)`. Nobody holds a key for it, and without the salt it can't be linked to a customer. No personal data goes on-chain.
+- **One points policy for the platform.** A campaign's points have the campaign tag as asset name. A join mints one membership unit into the new position; it is never burned.
+- **Earns mint, redemptions burn.** Customers can't move points: the transfer logic always refuses.
+- **Only the issuer** named in the Settings UTxO can mint, burn or create positions (`cardano/on-chain/validators/loyalty_points.ak`, rules in `cardano/on-chain/lib/loyalty_points/`).
+- **Everything goes in batch transactions.** The backend queues events and new memberships, and sends one transaction when `BATCH_MAX_ACTIONS` positions are waiting (default 25) or the oldest has waited `BATCH_MAX_AGE_MINUTES` (default 1440). There is no early batch. A batch's events share its transaction hash, and its message (label 674) lists their ids.
+- **"Verify on Cardano":** `GET /customer/me/memberships/{membershipId}/holding` reads the position from the chain and compares it with the ledger's confirmed balance (`matchesLedger`).
+
+```bash
+just -f cardano/off-chain/Justfile points-deploy   # CIP-113 core, module registration, reference scripts (resumable)
+just -f cardano/off-chain/Justfile points-status   # the deployed token; add an owner and a campaign tag for one position
+```
+
+### Costs (measured on a devnet with preprod's fee parameters)
+
+| Batch | Fee | Largest batch |
+|---|---|---|
+| Joins only | about 0.37 ADA + 0.022 per join | 70 (transaction size) |
+| Earns and redemptions on existing positions | about 0.51 ADA + 0.046 per position | 36 (script memory) |
+
+Each position holds 1.5 ADA. Deploying cost about 104 ADA, 59 of it locked with the reference scripts.
+
+### Deployed on preprod
+
+Recorded in [`cardano/off-chain/deployments/tokens.preprod.json`](cardano/off-chain/deployments/tokens.preprod.json). No canonical CIP-113 core exists on preprod, so this is our own deployment of IOG's core.
+
+| | |
+|---|---|
+| Points policy ID | `b9ae840e75f762e1b73b5ffc2b9d53644ef79098310ffd45a94be2e0` |
+| Position script hash (CIP-113 base) | `cbae91536ec5509b20e766da08f20ebb644613d46e71b997bbe97391` |
+| Token registration | `60249c8700c518d555c01ef7b58af8e801cff35132624a7fd0244327f90228cb` |
+| Settings NFT (shared with the checkpoint ledger) | policy `eb7164cbdb178213c3229ccb64b94b82ec1ef75098613a80583d2a43`, asset name `73657474696e6773` ("settings") |
+| Issuer key hash | `d691928e0b163f3f0a67d1a01a6bc90e3bc86db4b6f3b37022320fd1` |
+| Reference script `programmableLogicBase` | `3a942a6746914dae0855166d8fa108945c53d342641a748e56170e94c2bb13e2#0` |
+| Reference script `programmableLogicGlobal` | `05453a7d0c0bb5222e0e0617a1211f8bae92d213c3bc4ea961b81b5b14e94031#0` |
+| Reference script `thirdParty` | `7bbee16d1ecb072846e8d37277d877aa577afe004b42e39bbfeb90a92ef0bece#0` |
+| Reference script `issuanceLogic` | `6fe19642580dbfc9baab44329365d93a30bcc4eda5daf50a53c98135b6e09cde#0` |
+| Reference script `issuanceMint` | `750a90e95c2e955fb071118ecd7b1a6ddf1e520bd37def1990a2c61208a58642#0` |
+| Reference script `mintingLogic` | `7f58e41fb652c741a0002e8598b710c9d7144afc8894311a68d853ad2939d63f#0` |
+| Reference script `thirdPartyLogic` | `19cecaf45aa9ab626a3278785b144f8418885fc77aa4253571255ccfb0e60bfa#0` |
+
+The smoke test (`docs/api/smoke.sh`) passed against preprod: a join with two earns in [`16502575…`](https://preprod.cardanoscan.io/transaction/1650257504c6b3caac012fbb1fcc74aa89211dde5badd3ead7f42f3adb166201), and the redemption's burn in [`f42b0753…`](https://preprod.cardanoscan.io/transaction/f42b07533be6b156a250eda240bebfca095e85b153c57a444dec57c66e239761).
+
+### Limitations
+
+- **One backend instance.** The batch queue is in-process; two instances would build from the same queue.
+- **One batch in flight.** The next batch is planned from the positions the chain holds, so it waits for the previous one. At 25 positions a batch and about a minute each, that is the throughput.
+- **A join can't be proven unique on-chain** across transactions; the issuer's builder reads the position first (spec §10).
+- **Position deposits are not reclaimed:** 1.5 ADA stays with each position.
+- **A changed `PLATFORM_OWNER_SALT` orphans every position.**
+
+### Libraries: what was used, what is new
+
+- **[contracts-library](https://github.com/input-output-hk/contracts-library)** (IOG, beta). *Used:* the **Settings** validator for the issuer key, the CIP-113 redeemers and address helpers from `@contracts-library/meshjs`, and the **CIP-113 core scripts** and their deployment sequence, vendored from the library's end-to-end tests into `cardano/off-chain/src/cip113-core/` (Apache-2.0, attribution in that folder).
+- **New in this repository:**
+  - the three logic scripts of the points module (minting, third-party, transfer) and their tests;
+  - the batch planner and transaction builder (`cardano/off-chain/src/points.ts`, `points-chain.ts`);
+  - the resumable deployment (`cip113-core/deploy.ts`, `points-deploy`);
+  - the devnet end-to-end test (`cardano/off-chain/src/points.integration.test.ts`);
+  - the backend's batch queue (`backend/src/modules/chain/batch-anchoring.service.ts`).
+
+## Ledger checkpoints (previous model)
+
+Kept as a fallback: `CHAIN_MODEL=checkpoints` in `backend/.env` runs it instead of the token batches.
 
 The loyalty ledger is committed on-chain as a chain of checkpoints: one state UTxO, marked by the `jp-state` thread token, holds the latest `CheckpointHeader`, made up of:
 - epoch;
