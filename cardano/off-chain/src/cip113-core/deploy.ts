@@ -50,6 +50,11 @@ const TEMPLATE_LOCK_ADA = 15_000_000n;
 const SENTINEL_NEXT = "ff".repeat(30);
 const EMPTY_VKEY = { kind: "key" as const, hash: "" };
 
+// A fresh deploy needs four one-shot references and other UTxOs beside them
+// for fees and collateral.
+const DEPLOY_UTXOS = 6;
+const SPLIT_LOVELACE = 10_000_000n;
+
 const hex = (text: string) => Buffer.from(text).toString("hex");
 const ISSUANCE_CBOR_HEX_NAME = hex("IssuanceCborHex");
 const PROTOCOL_PARAMS_NAME = hex("ProtocolParams");
@@ -158,6 +163,13 @@ async function submitParts(
   });
   const hash = await input.wallet.submitTx(await input.wallet.signTx(tx, true));
   await waitForOutputs(input.provider, hash);
+  // An indexer can show a transaction before its address index: the next
+  // build must not pick inputs this one spent.
+  for (let i = 0; i < 60; i++) {
+    const seen = await input.provider.fetchAddressUTxOs(changeAddress);
+    if (seen.some((u) => u.input.txHash === hash)) break;
+    await wait(2000);
+  }
   return hash;
 }
 
@@ -167,11 +179,24 @@ export async function deployCore(input: CoreDeployInput): Promise<{ record: Core
   const changeAddress = await wallet.getChangeAddress();
   const upgradeKeyHash = deserializeAddress(changeAddress).pubKeyHash;
 
+  const lovelaceOf = (u: UTxO) => BigInt(u.output.amount[0]!.quantity);
+  const adaOnly = async () =>
+    (await wallet.getUtxos())
+      .filter((u) => u.output.amount.length === 1)
+      .sort((a, b) => (lovelaceOf(a) < lovelaceOf(b) ? -1 : 1));
+
   let record = input.record;
   if (record === undefined) {
-    const [params, registry, cbor, config] = (await wallet.getUtxos()).filter(
-      (u) => u.output.amount.length === 1,
-    );
+    if ((await adaOnly()).length < DEPLOY_UTXOS) {
+      await submitParts(
+        input,
+        Array.from({ length: DEPLOY_UTXOS - 1 }, () =>
+          output({ address: changeAddress, value: { lovelace: SPLIT_LOVELACE } }),
+        ),
+      );
+    }
+    // The smallest serve as references, so the larger stay free to pay.
+    const [params, registry, cbor, config] = await adaOnly();
     if (!params || !registry || !cbor || !config) {
       throw new Error("Deploying the core needs four ADA-only UTxOs as one-shot references, plus fees");
     }

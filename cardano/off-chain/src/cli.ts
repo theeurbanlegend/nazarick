@@ -1,4 +1,4 @@
-import { bundledBlueprint, findValidator, hasBundledBlueprint } from "./chain.js";
+import { bundledBlueprint, findSettingsUtxo, findValidator, hasBundledBlueprint } from "./chain.js";
 import {
   type ChainEnv,
   createWalletFromEnv,
@@ -170,6 +170,10 @@ async function pointsDeploy(): Promise<void> {
   let record = loadTokenDeployment(path);
   if (record === null) {
     let settings = loadLedgerDeployment(ledgerDeploymentFile(env))?.settings;
+    // A devnet's ledger record outlives the devnet it was made on.
+    if (settings && !(await findSettingsUtxo(provider, settingsRefFor(settings, env.networkId)))) {
+      settings = undefined;
+    }
     if (settings === undefined) {
       const launch = await launchIssuerSettings(input);
       await launch.built.sign();
@@ -246,7 +250,7 @@ async function pointsDeploy(): Promise<void> {
   token = tokenOf();
 
   console.log("");
-  console.log(`Points token deployed on ${env.network}; recorded in ${path}.`);
+  console.log(`Points token deployed on ${env.provider.kind === "yaci" ? "devnet" : env.network}; recorded in ${path}.`);
   console.log(`  points policy id: ${token.module.policyId}`);
   console.log(`  PLB script hash:  ${token.core.programmableLogicBaseCred.hash}`);
   console.log(`  Settings NFT:     ${settings.policyId}${settings.tokenName} at ${settings.address}`);
