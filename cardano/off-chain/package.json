@@ -24,6 +24,16 @@
         "types": "./dist/cjs/ledger.d.ts",
         "default": "./dist/cjs/ledger.js"
       }
+    },
+    "./points": {
+      "import": {
+        "types": "./dist/points.d.ts",
+        "default": "./dist/points.js"
+      },
+      "require": {
+        "types": "./dist/cjs/points.d.ts",
+        "default": "./dist/cjs/points.js"
+      }
     }
   },
   "files": [

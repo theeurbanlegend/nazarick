@@ -144,7 +144,12 @@ Notes:
   - All events in a batch share its `txHash`.
   - A join with no points still creates the position (membership token only).
 - **`BATCH_MAX_ACTIONS`:** at most about 80% of the largest batch that fits. Measured at T1 (§9.1): 36 spent positions fit, so the ceiling is 28; the default is 25. `BATCH_MAX_AGE_MINUTES` defaults to 1440.
-- **On failure** a batch's events go back in the queue (`NOT_SUBMITTED` with `errorCode`); earns are never marked `FAILED`. **On rollback** a confirmed batch that disappears is posted again.
+- **The queue** is every event without a batch, plus every membership whose position isn't confirmed yet. One position is one action, whatever the number of its events.
+- **A batch is built once and never rebuilt.** Its transaction has a validity limit (§8), so after that limit it can no longer land, and only then is anything it carried sent again:
+  - **On failure** its events go back in the queue (`NOT_SUBMITTED` with `errorCode`); earns are never marked `FAILED`. A refusal on the first submission requeues at once. A lost answer is retried with the same transaction until the limit.
+  - **On rollback** nothing new is built while a confirmed batch is missing from the chain: nodes resubmit such a transaction themselves. If its validity passes without it, its events are requeued and go out in a new batch.
+  - The next batch is always planned from the positions the chain holds. Events the chain has too few points for are set aside (`LEDGER_DIVERGED`) until someone looks; events whose position ends unchanged are confirmed without a transaction.
+- **`POINTS_CONFIRMING.retryAfterSeconds`** is the time until the queue is due, plus about a minute for each batch that must confirm first.
 - **One sequential submission queue** (first in, first out) carries **every** chain transaction.
   - **Why:** all merchants share the platform's signing wallet, so concurrent transactions would compete for the same fee UTxOs. That's a reliability issue, not a security one; the ledger already rejects double spends.
   - Verified: two unconfirmed transactions from one wallet conflict (`BadInputsUTxO`, no collateral), even with funds split across several UTxOs, because both builds pick the same change UTxO.

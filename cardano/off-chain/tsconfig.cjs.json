@@ -7,5 +7,5 @@
     "rootDir": "src"
   },
   "include": [],
-  "files": ["src/ledger.ts"]
+  "files": ["src/ledger.ts", "src/points.ts"]
 }
