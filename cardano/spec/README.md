@@ -21,7 +21,8 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Documents
 
-- [`ledger-checkpoints.md`](ledger-checkpoints.md): the checkpoint ledger, the
-  protocol's validator and its off-chain transactions.
-- [`loyalty-points.md`](loyalty-points.md): the earlier CIP-113 design, superseded
-  by the checkpoint ledger and kept as a record.
+- [`loyalty-points.md`](loyalty-points.md): the CIP-113 points module, the
+  current design: per-customer positions, changed in batch transactions.
+- [`ledger-checkpoints.md`](ledger-checkpoints.md): the checkpoint ledger,
+  superseded by the points module; it stays deployed until the token path
+  passes on preprod.

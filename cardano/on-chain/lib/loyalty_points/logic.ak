@@ -12,7 +12,7 @@ use contracts_library/event_triggered/types.{RegistryNode} as registry_types
 use contracts_library/settings/utils.{get_settings_datum}
 use loyalty_points/positions
 use loyalty_points/types.{
-  Earn, LoyaltySettings, MintAction, MintParams, Redeem, Register,
+  Batch, Earn, LoyaltySettings, MintAction, MintParams, Redeem, Register,
   ThirdPartyParams,
 }
 
@@ -50,6 +50,7 @@ pub fn validate_mint(
     Register -> validate_register(account, tx, p)
     Earn -> positions.valid_earn(tx, p.plb, governed(account, tx, p))
     Redeem -> positions.valid_redeem(tx, p.plb, governed(account, tx, p))
+    Batch -> positions.valid_batch(tx, p.plb, governed(account, tx, p))
   }
 }
 

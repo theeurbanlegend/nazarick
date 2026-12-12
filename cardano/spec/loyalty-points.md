@@ -1,8 +1,8 @@
 # Loyalty points: CIP-113 module specification
 
-> **Superseded on 11 Dec 2026 (20:13)** by [`ledger-checkpoints.md`](ledger-checkpoints.md): per-customer positions cost too much per stamp and per member (measurements in `tmp/sm-findings.md` §12–13). Kept for the record and for the v2 claim, which mints CIP-113 tokens to a customer's own wallet. The module code is archived on `archive/cip113-positions`.
+> **Current design since 12 Dec 2026 (22:17).** It was set aside on 11 Dec for ledger checkpoints ([`ledger-checkpoints.md`](ledger-checkpoints.md), now archived on `archive/ledger-checkpoints`) and then brought back, with every action sent in batch transactions (§4, T B). The module was restored from `archive/cip113-positions`.
 
-Status: **C0 complete; C1 validators written** (11 Dec 2026).
+Status: **T0 complete: validators and tests, including mixed batches** (12 Dec 2026). The off-chain builder and the devnet end-to-end test are T1.
 - Transaction shapes, the membership token, batching, contention and the Settings-held issuer key are verified on a Yaci devnet against IOG's CIP-113 core.
 - The validator rules (§6) are checked by `aiken check` (§7).
 
@@ -22,8 +22,8 @@ This module follows the Event-triggered assets structure:
 Merchant loyalty points are a **CIP-113 programmable token** custodied at the Programmable Logic Base (PLB). Ownership is the UTxO's inline **stake credential**, as in CIP-113.
 
 - **Join** mints a customer's **membership token** for a campaign into a new position, usually together with their first points.
-- **Earn** mints points into positions. Earns are **batched**: one transaction carries many positions, with one action per position.
-- **Redeem** burns points from one position, in its own transaction, sent immediately.
+- **Earn** mints points into positions; **redeem** burns points from a position.
+- **Every action is batched:** one transaction carries joins, earns and redemptions for many positions, with one net action per position. There is no immediate path.
 - **Customer-initiated transfers are rejected:** points are non-transferable and merchant-specific.
 - **v1 custody is keyless:**
   - Each customer's position is owned by a **placeholder credential** nobody holds a key for.
@@ -113,7 +113,7 @@ Common pieces:
 - **Reference inputs:** the core protocol-params UTxO, our registry node and the Settings UTxO.
 - **Core issuance withdrawals:** `issuance_logic` takes a redeemer Map `{ cip_policy → RefInput{ node_idx } }`.
 - **Mint redeemer:** `IssuanceMintRedeemer{ params_idx }`.
-- **Our `minting_logic` redeemer** is `Register`, `Earn` or `Redeem`. It only selects which rules apply; each mode is checked against the transaction's shape.
+- **Our `minting_logic` redeemer** is `Register`, `Earn`, `Redeem` or `Batch`. It only selects which rules apply; each mode is checked against the transaction's shape. The backend sends `Batch` for everything after registration; `Earn` and `Redeem` are the stricter single-purpose modes it grew from, and stay available.
 
 | # | Transaction | Spent positions | Mint | Withdraw-0s | Outputs | Signed by |
 |---|---|---|---|---|---|---|
@@ -122,11 +122,14 @@ Common pieces:
 | T2 | **Earn, top-up** (a batch entry) | the position (PLB, `BaseSpendRedeemer{ params_idx, wdrl_idx }`) | +n `tag` | PLG `ThirdPartyAct`; core `third_party` (`ThirdPartyRedeemer{ registry_node_idx, outputs_start_idx }`); `third_party_logic`; `minting_logic` (`Earn`); core `issuance_logic` | paired output: same owner and campaign, lovelace ≥ input, points q + n | Issuer |
 | **TB** | **Earn batch** | any number of T2 positions | the sum of all entries | as T2 (as T1 if no position is spent) | the paired T2 outputs, plus the T1 outputs | Issuer |
 | T3 | **Redeem** | exactly one position | −t `tag` (t = the campaign's reward threshold) | as T2, with `minting_logic` (`Redeem`) | paired output: same owner and campaign, lovelace ≥ input, points q − t (possibly 0; the membership stays) | Issuer |
+| **T B** | **Mixed batch** | any number of positions | per asset, the **net** of all entries: Σ (points out − points in) over the spent positions, plus the points of each join; +1 `tag‖m` per join | as T2, with `minting_logic` (`Batch`) | a paired output per spent position (same owner and campaign, lovelace ≥ input, a different number of points), plus the join outputs | Issuer |
 | T4 | **Owner transfer** | — | — | — | **Always rejected** (I3) | — |
 | T5 | **Claim (v2)** | the placeholder position | — | as T2, without the mint ones | not in v1: §10 | Issuer **and** the new owner (required signer) |
 
 Notes:
-- **Batches mix T1 and T2 entries, across campaigns.** Earns for the same membership are merged off-chain into **one entry** per batch.
+- **Batches mix joins, earns and redemptions, across campaigns.** A membership's queued events are merged off-chain into **one net entry** per batch; a membership whose events net to zero is left out, since a spent position must change.
+- **The ledger nets the mint field per asset.** An earn of 5 and a redemption of 3 of the same campaign appear as a mint of +2. `Batch` therefore checks the mint against the sum of the per-position changes, never against a total.
+- **A batch must mint or burn something.** `third_party_logic` requires a non-empty mint of the policy, so a batch whose entries cancel exactly in every asset can't be sent as built; the builder holds one entry back for the next batch.
 - **Output order:**
   - The paired T2 outputs follow the ledger order of the spent positions, as one contiguous block starting at `outputs_start_idx`.
   - The T1 outputs go either all before that block or all after it (verified). An output placed inside the paired block fails the core.
@@ -136,10 +139,11 @@ Notes:
 
 ### 4.1 Batching and submission (backend; BUILDMAP §7)
 
-- **Earns are queued** and sent as one TB when the batch reaches `BATCH_MAX_ACTIONS`, when `BATCH_WINDOW_MINUTES` has passed since the oldest queued earn, or on a **redeem flush** (a redemption that needs that customer's queued points).
+- **Every event is queued** and sent in a mixed batch (T B) when the queue reaches `BATCH_MAX_ACTIONS`, or when `BATCH_MAX_AGE_MINUTES` has passed since the oldest queued event. Nothing is sent early: a redemption that needs queued points waits for their batch.
   - All events in a batch share its `txHash`.
-- **`BATCH_MAX_ACTIONS`:** at most about 80% of the largest batch that fits (§9.1). With the core scripts attached inline, the transaction size limit (16,384 B) binds at n = 41 all-T2, or n = 46 mixed. Our Plutus logic's execution budget lowers that; it is re-measured on the devnet at C2.
-- **Redemptions are sent immediately**, one per transaction.
+  - A join with no points still creates the position (membership token only).
+- **`BATCH_MAX_ACTIONS`:** at most about 80% of the largest batch that fits (§9.1), re-measured on the devnet at T1; 25 until then. `BATCH_MAX_AGE_MINUTES` defaults to 1440.
+- **On failure** a batch's events go back in the queue (`NOT_SUBMITTED` with `errorCode`); earns are never marked `FAILED`. **On rollback** a confirmed batch that disappears is posted again.
 - **One sequential submission queue** (first in, first out) carries **every** chain transaction.
   - **Why:** all merchants share the platform's signing wallet, so concurrent transactions would compete for the same fee UTxOs. That's a reliability issue, not a security one; the ledger already rejects double spends.
   - Verified: two unconfirmed transactions from one wallet conflict (`BadInputsUTxO`, no collateral), even with funds split across several UTxOs, because both builds pick the same change UTxO.
@@ -162,7 +166,7 @@ Notes:
 - **I5 (no double satisfaction):**
   - In one transaction, each (owner, campaign) appears **at most once** among spent positions and at most once among output positions.
   - Every spent position continues to exactly one output.
-  - In an earn batch, **no position decreases**, so points can never move between positions. A redemption spends exactly one position.
+  - In `Earn`, **no position decreases**; `Redeem` spends exactly one position. In `Batch`, positions may rise and fall together, and the mint must equal the sum of the per-position changes, so no points appear or vanish outside a position's own change.
 - **I6:** every output holding `cip_policy` is a well-formed position:
   - at the PLB with an inline owner;
   - unit datum, no reference script;
@@ -170,7 +174,7 @@ Notes:
   - A continuing position keeps at least its input's lovelace.
 - **I7:** no path deregisters a logic script's stake credential: every `publish` accepts registration only.
 - **I8:** the membership unit is never burned and never duplicated: a join mints exactly one into a new position.
-- **Issuer-authorised, not chain-enforced:** how a batch's minted points are split between positions, and that a join doesn't duplicate a position the transaction doesn't spend. The issuer signs the whole batch; the chain can't know the intended split. The backend's event ledger is the source of these amounts.
+- **Issuer-authorised, not chain-enforced:** how a batch's minted and burned points are split between positions (in a mixed batch, a burn from one position and a mint to another of the same campaign cancel in the mint field), and that a join doesn't duplicate a position the transaction doesn't spend. The issuer signs the whole batch; the chain can't know the intended split. The backend's event ledger is the source of these amounts.
 
 ## 6. Validator rules (C1, `lib/loyalty_points/`)
 
@@ -197,6 +201,13 @@ The issuer key from Settings (§3.4) is in `extra_signatories`.
 - exactly one spent position and exactly one output position, with the same key;
 - **fewer points**, at least the input's lovelace;
 - the mint is exactly the decrease.
+
+**`Batch` (`positions.valid_batch`):**
+- spent and output positions are each unique by (owner, campaign);
+- every spent position continues to an output with the same key, a **different number of points** and at least its lovelace;
+- every output position without a spent match is a **join**;
+- the mint of `cip_policy` equals, per asset, the sum of the per-position changes plus each join's points, plus one membership unit per join, and nothing else. Assets that net to zero are absent from the mint;
+- at least one output position.
 
 Position parsing (`positions.position`) aborts on any output holding `cip_policy` that isn't a well-formed position (I6).
 
@@ -261,11 +272,17 @@ Registration only (I7).
   - one customer credited from another;
   - a matching total with a decreasing position;
   - a spent position missing from the outputs.
+- **Mixed batches (`Batch`):**
+  - accepted: an earn and a redemption of one campaign netting to a mint, and to a burn; a join, earns and a redemption across two campaigns; one campaign netting to zero beside a join;
+  - net mint: the gross earn minted instead of the net; less than the net; no mint at all; netting across two campaigns;
+  - per-position matching: one output for two spent positions; a spent position with no output; a position split across two outputs; a position continued under another owner; a position spent unchanged; a position losing lovelace; points sent outside the PLB;
+  - membership token: two units for one join; a join without one; a unit minted for an existing position; a unit burned with its position; a redemption stripping the unit; a join beside the same customer's position;
+  - no issuer signature; no positions.
 - **Transfer and certificates:**
   - any owner transfer;
   - deregistration of each script.
 
-**Devnet end-to-end (C2):** the draft is at `cardano/devnet/test/loyalty-points.e2e.test.ts`. It covers:
+**Devnet end-to-end (T1):** the single-purpose draft is at `cardano/devnet/test/loyalty-points.e2e.test.ts`. It covers:
 - register;
 - a batch with a join and a top-up;
 - redeem to 0;
@@ -279,12 +296,13 @@ Exported from the `cardano/off-chain` package:
 ```ts
 ownerCredential(salt: string, customerId: string): string   // placeholder stake key hash (hex, 28 bytes)
 campaignTag(campaignId: string): string                     // points asset name (hex, 28 bytes); membership = tag + "6d"
-buildEarnTx(entries: { owner: string; campaignTag: string; points: number; eventIds: string[] }[]): Promise<{ txCbor: string; txHash: string }>
-buildRedeemTx(action: { owner: string; campaignTag: string; points: number; eventId: string }): Promise<{ txCbor: string; txHash: string }>
+buildBatchTx(actions: { owner: string; campaignTag: string; delta: number; eventIds: string[] }[]): Promise<{ txCbor: string; txHash: string }>
+readHolding(customerId: string, campaignTag: string): Promise<{ quantity: number; utxo: string } | null>
 ```
 
-- **`buildEarnTx` builds one batch (TB).** The backend merges earns per membership first, so each (owner, campaign) appears once. Each entry is a T1 or a T2, from the chain state of that position.
-- Both builders sign with the issuer key and return the signed CBOR. The backend's `ChainAnchor.buildAnchorTx(events)` maps onto them, then submits through its `BlockchainProvider` and its submission queue (§4.1).
+- **`buildBatchTx` builds one mixed batch (T B).** The backend merges each membership's events into one net `delta` first, so each (owner, campaign) appears once. A positive or zero `delta` on a membership with no position is a join. Built at T1.
+- The builder signs with the issuer key and returns the signed CBOR. The backend's `ChainAnchor.buildBatchTx` maps onto it, then submits through its `BlockchainProvider` and its submission queue (§4.1).
+- **`readHolding`** reads the position from the chain for `getTokenHolding`.
 
 ## 9. Deployment
 
@@ -311,7 +329,7 @@ Our Plutus logic, from `aiken check`:
 - `minting_logic` costs about 600k mem / 191M steps for a single join, and about 250k mem per extra position;
 - `third_party_logic` is flat, at about 456k mem.
 
-That suggests m rises by roughly 20,000 lovelace, and the memory budget then binds before size (an estimated n ≈ 30). Both are to be confirmed at C2.
+That suggests m rises by roughly 20,000 lovelace, and the memory budget then binds before size (an estimated n ≈ 30). Both are to be confirmed at T1.
 
 ## 10. Open questions
 
@@ -320,4 +338,4 @@ That suggests m rises by roughly 20,000 lovelace, and the memory budget then bin
   - The paired output stays at the placeholder address, so the placeholder position becomes token-less, and the core then freezes it. Its min-ADA would be stranded once per claim.
   - Confirm the deployed core accepts a third-party action that moves points without changing the total amount: the CIP text and the implementation docs disagree.
 - **v2:** per-merchant issuer keys; a fee-UTxO pool for parallel submission; reference scripts for the core, to raise the batch size and lower F.
-- **Optimisation (C2):** `valid_earn` matches positions with list scans, which is O(n²). Sorting or indexing them may cut our per-position cost.
+- **Optimisation (T1):** `valid_earn` and `valid_batch` match positions with list scans, which is O(n²). Sorting or indexing them may cut our per-position cost.

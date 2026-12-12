@@ -43,6 +43,8 @@ pub type MintAction {
   Earn
   /// One redemption: points burned from a single position.
   Redeem
+  /// A mixed batch: joins, earns and redemptions across many positions.
+  Batch
 }
 
 /// One customer's holding in one campaign, read from a PLB UTxO.

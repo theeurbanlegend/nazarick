@@ -157,3 +157,45 @@ pub fn valid_redeem(tx: Transaction, plb: ScriptHash, policy: PolicyId) -> Bool 
     same_mint(tx, policy, dict.empty |> add(o.tag, o.points - i.points)),
   }
 }
+
+/// A mixed batch (spec §4): joins, earns and redemptions in one transaction.
+///   - every spent position continues to exactly one output with the same
+///     owner and campaign, a different number of points and at least its
+///     lovelace;
+///   - every other output position is a new join holding one fresh membership
+///     unit;
+///   - the mint equals the sum of the per-position changes, plus one
+///     membership unit per join, and nothing else.
+/// The ledger nets the mint field per asset, so an earn and a redemption of
+/// the same campaign partly cancel there. The sum is taken over the positions
+/// for that reason: the mint total alone would not bind any single position.
+pub fn valid_batch(tx: Transaction, plb: ScriptHash, policy: PolicyId) -> Bool {
+  let ins = input_positions(tx.inputs, plb, policy)
+  let outs = output_positions(tx.outputs, plb, policy)
+  expect unique(ins)
+  expect unique(outs)
+  expect
+    list.all(
+      ins,
+      fn(i) {
+        when list.find(outs, fn(o) { same_key(i, o) }) is {
+          Some(o) -> o.points != i.points && o.lovelace >= i.lovelace
+          None -> False
+        }
+      },
+    )
+  let expected = list.foldl(
+    outs,
+    dict.empty,
+    fn(o, minted) {
+      when list.find(ins, fn(i) { same_key(i, o) }) is {
+        Some(i) -> add(minted, o.tag, o.points - i.points)
+        None ->
+          minted
+            |> add(o.tag, o.points)
+            |> add(membership_name(o.tag), 1)
+      }
+    },
+  )
+  !list.is_empty(outs) && same_mint(tx, policy, expected)
+}
