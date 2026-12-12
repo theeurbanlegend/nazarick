@@ -508,8 +508,8 @@ test batch_mixes_a_join_earns_and_a_redemption() {
         position(alice, tag_a, 12),
         position(bob, tag_a, 3),
         position(alice, tag_b, 5),
-        position(bob, tag_b, 0),
         position(other_key, tag_a, 4),
+        position(bob, tag_b, 0),
       ],
       minted(
         [
@@ -750,6 +750,84 @@ test batch_joins_beside_the_same_customers_position() fail {
       [position(alice, tag_a, 10)],
       [position(alice, tag_a, 12), position(alice, tag_a, 0)],
       minted([(tag_a, 2), (membership_name(tag_a), 1)]),
+    ),
+  )
+}
+
+// Joins may come before the continued positions as well as after them.
+test batch_joins_before_the_continued_positions() {
+  batch(
+    tx(
+      [position(alice, tag_a, 10), position(bob, tag_a, 6)],
+      [
+        position(other_key, tag_a, 4),
+        position(alice, tag_a, 12),
+        position(bob, tag_a, 3),
+      ],
+      minted([(tag_a, 3), (membership_name(tag_a), 1)]),
+    ),
+  )
+}
+
+// Continued positions are matched in the order they are spent.
+test batch_continues_positions_out_of_order() fail {
+  batch(
+    tx(
+      [position(alice, tag_a, 10), position(bob, tag_a, 6)],
+      [position(bob, tag_a, 3), position(alice, tag_a, 12)],
+      minted([(tag_a, -1)]),
+    ),
+  )
+}
+
+// Ascending joins are what makes a customer joining twice impossible to miss.
+test batch_joins_out_of_order() fail {
+  batch(
+    tx(
+      [],
+      [position(bob, tag_a, 1), position(other_key, tag_a, 1)],
+      minted([(tag_a, 2), (membership_name(tag_a), 2)]),
+    ),
+  )
+}
+
+test batch_joins_one_customer_twice() fail {
+  batch(
+    tx(
+      [],
+      [position(bob, tag_a, 1), position(bob, tag_a, 2)],
+      minted([(tag_a, 3), (membership_name(tag_a), 2)]),
+    ),
+  )
+}
+
+test batch_joins_one_customer_twice_around_another() fail {
+  batch(
+    tx(
+      [],
+      [
+        position(other_key, tag_a, 1),
+        position(bob, tag_a, 1),
+        position(other_key, tag_a, 1),
+      ],
+      minted([(tag_a, 3), (membership_name(tag_a), 3)]),
+    ),
+  )
+}
+
+test batch_joins_one_customer_in_two_campaigns() {
+  batch(
+    tx(
+      [],
+      [position(bob, tag_a, 1), position(bob, tag_b, 2)],
+      minted(
+        [
+          (tag_a, 1),
+          (membership_name(tag_a), 1),
+          (tag_b, 2),
+          (membership_name(tag_b), 1),
+        ],
+      ),
     ),
   )
 }

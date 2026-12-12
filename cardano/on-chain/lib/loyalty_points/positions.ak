@@ -12,7 +12,7 @@ use aiken/collection/dict/strategy
 use aiken/collection/list
 use aiken/crypto.{ScriptHash}
 use aiken/primitive/bytearray
-use cardano/address.{Inline, Script}
+use cardano/address.{Inline, Script, VerificationKey}
 use cardano/assets.{PolicyId, lovelace_of, tokens}
 use cardano/transaction.{InlineDatum, Input, Output, Transaction}
 use loyalty_points/types.{Position}
@@ -161,41 +161,84 @@ pub fn valid_redeem(tx: Transaction, plb: ScriptHash, policy: PolicyId) -> Bool 
 /// A mixed batch (spec §4): joins, earns and redemptions in one transaction.
 ///   - every spent position continues to exactly one output with the same
 ///     owner and campaign, a different number of points and at least its
-///     lovelace;
+///     lovelace, and those outputs come in the order of the spent positions;
 ///   - every other output position is a new join holding one fresh membership
-///     unit;
+///     unit, for a customer whose position is not spent here, and the joins
+///     come in strictly ascending order of owner and campaign;
 ///   - the mint equals the sum of the per-position changes, plus one
 ///     membership unit per join, and nothing else.
 /// The ledger nets the mint field per asset, so an earn and a redemption of
 /// the same campaign partly cancel there. The sum is taken over the positions
 /// for that reason: the mint total alone would not bind any single position.
+/// The two orderings let one pass over the outputs match every position, so
+/// the cost of a batch grows with its size, not with its square.
 pub fn valid_batch(tx: Transaction, plb: ScriptHash, policy: PolicyId) -> Bool {
   let ins = input_positions(tx.inputs, plb, policy)
   let outs = output_positions(tx.outputs, plb, policy)
-  expect unique(ins)
-  expect unique(outs)
-  expect
-    list.all(
-      ins,
-      fn(i) {
-        when list.find(outs, fn(o) { same_key(i, o) }) is {
-          Some(o) -> o.points != i.points && o.lovelace >= i.lovelace
-          None -> False
-        }
-      },
-    )
-  let expected = list.foldl(
-    outs,
-    dict.empty,
-    fn(o, minted) {
-      when list.find(ins, fn(i) { same_key(i, o) }) is {
-        Some(i) -> add(minted, o.tag, o.points - i.points)
-        None ->
-          minted
-            |> add(o.tag, o.points)
-            |> add(membership_name(o.tag), 1)
-      }
-    },
-  )
+  let expected = settle(ins, ins, outs, #"", dict.empty)
   !list.is_empty(outs) && same_mint(tx, policy, expected)
+}
+
+/// Owner hash then campaign tag: the order joins must follow.
+fn order_key(p: Position) -> ByteArray {
+  let owner = when p.owner is {
+    VerificationKey(hash) -> hash
+    Script(hash) -> hash
+  }
+  bytearray.concat(owner, p.tag)
+}
+
+/// Walks the output positions once. An output with the key of the next
+/// unmatched spent position continues it, so no output can stand for two
+/// positions; any other output is a join. Returns the mint the batch needs.
+fn settle(
+  spent: List<Position>,
+  unmatched: List<Position>,
+  outs: List<Position>,
+  last_join: ByteArray,
+  minted: Dict<ByteArray, Int>,
+) -> Dict<ByteArray, Int> {
+  when outs is {
+    [] -> {
+      expect [] = unmatched
+      minted
+    }
+    [o, ..rest] -> {
+      let continued = when unmatched is {
+        [i, ..more] ->
+          if same_key(i, o) {
+            Some((i, more))
+          } else {
+            None
+          }
+        [] -> None
+      }
+      when continued is {
+        Some((i, more)) -> {
+          expect o.points != i.points && o.lovelace >= i.lovelace
+          settle(
+            spent,
+            more,
+            rest,
+            last_join,
+            add(minted, o.tag, o.points - i.points),
+          )
+        }
+        None -> {
+          let key = order_key(o)
+          expect bytearray.compare(last_join, key) == Less
+          expect !list.any(spent, fn(i) { same_key(i, o) })
+          settle(
+            spent,
+            unmatched,
+            rest,
+            key,
+            minted
+              |> add(o.tag, o.points)
+              |> add(membership_name(o.tag), 1),
+          )
+        }
+      }
+    }
+  }
 }
