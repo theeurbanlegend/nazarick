@@ -34,6 +34,9 @@ export type SettingsRef = {
 // Aiken prefixes validator titles with their module name, e.g.
 // "checkpoint.checkpoint.mint". We match on the "<validator>.<purpose>" suffix
 // so the lookup is independent of the module (file) name.
+/** A transaction output, by the transaction that made it and its index. */
+export type OutRef = { txHash: string; outputIndex: number };
+
 export function findValidator(blueprint: Blueprint, suffix: string): string {
   const validator = blueprint.validators.find(
     (v) => v.title === suffix || v.title.endsWith(`.${suffix}`),

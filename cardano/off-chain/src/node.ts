@@ -13,13 +13,17 @@ import {
   YaciProvider,
 } from "@meshsdk/core";
 
+import type { OutRef } from "./chain.js";
+import type { CoreRecord } from "./cip113-core/deploy.js";
 import {
   type LedgerDeployment,
   LedgerCheckpoints,
   StateMismatchError,
 } from "./ledger-chain.js";
+import type { BatchAction, BatchPlan } from "./points.js";
+import { type BatchScript, BATCH_SCRIPTS, PointsBatches } from "./points-chain.js";
 import { type CheckpointHeader, genesisHeader } from "./ledger-header.js";
-import { chainTime, type SettingsDeployment } from "./settings.js";
+import { chainTime, type SettingsDeployment, settingsRefFor } from "./settings.js";
 
 // Node-only helpers: reading configuration from the environment, persisting the
 // Settings deployment, and wiring up a provider + wallet. Importing this in a
@@ -365,6 +369,143 @@ export async function createLedgerSigner(config: {
           await wait(STATE_LAG_POLL_MS);
         }
       }
+    },
+  };
+}
+
+/**
+ * The points token's deployment record: the issuer's Settings, the CIP-113
+ * core, and the module's registration. Public chain data only, so it is safe
+ * to commit; it is saved after each deploy step, so a failed deploy resumes.
+ */
+export type TokenDeploymentRecord = {
+  network: string;
+  settings: SettingsDeployment;
+  core?: CoreRecord;
+  /** Logic scripts whose stake credential is registered, by script hash. */
+  stakeRegistered?: string[];
+  registerTx?: string;
+  referenceScripts?: Partial<Record<BatchScript, OutRef>>;
+  /** Derived from the above, recorded for readers of the file. */
+  policyId?: string;
+  plbHash?: string;
+};
+
+/** Where a network's token deployment is recorded. A devnet's is not kept. */
+export function tokenDeploymentFile(env: ChainEnv): string {
+  const name = env.provider.kind === "yaci" ? "devnet" : env.network;
+  return `deployments/tokens.${name}.json`;
+}
+
+export function loadTokenDeployment(path: string): TokenDeploymentRecord | null {
+  if (!existsSync(path)) return null;
+  return JSON.parse(readFileSync(path, "utf-8")) as TokenDeploymentRecord;
+}
+
+export function saveTokenDeployment(record: TokenDeploymentRecord, path: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`);
+}
+
+/** Whether every deploy step of a record has landed. */
+export function tokenDeployed(record: TokenDeploymentRecord | null): record is TokenDeploymentRecord & {
+  core: CoreRecord;
+} {
+  return (
+    record?.core !== undefined &&
+    record.registerTx !== undefined &&
+    BATCH_SCRIPTS.every((name) => record.referenceScripts?.[name] !== undefined)
+  );
+}
+
+/** The committed deployment record of a public network's points token, or null. */
+export function packagedTokenDeployment(network: Network): TokenDeploymentRecord | null {
+  const path = fileURLToPath(new URL(`../deployments/tokens.${network}.json`, import.meta.url));
+  return loadTokenDeployment(path);
+}
+
+export type SignedBatch = {
+  /** Null when no queued action needs a transaction. */
+  tx: { txCbor: string; txHash: string; expiresAt: number } | null;
+  plan: BatchPlan;
+};
+
+export type PointsSigner = {
+  issuerAddress: string;
+  policyId: string;
+  /** Builds and signs (does not submit) one batch for a queue of actions. */
+  buildBatchTx(actions: BatchAction[], options?: { maxActions?: number }): Promise<SignedBatch>;
+  /** One customer's position in one campaign, or null before they join. */
+  readHolding(
+    owner: string,
+    campaignTag: string,
+  ): Promise<{ points: bigint; address: string; txHash: string; outputIndex: number } | null>;
+};
+
+/**
+ * The issuer's side of the deployed points token on a public network, for a
+ * backend that submits through its own provider. Reads the chain through
+ * Demeter.
+ */
+export async function createPointsSigner(config: {
+  network: Network;
+  demeterApiKey: string;
+  mnemonic: string[];
+}): Promise<PointsSigner> {
+  const record = packagedTokenDeployment(config.network);
+  if (!tokenDeployed(record)) {
+    throw new Error(`No points token is deployed on ${config.network}: run points-deploy first`);
+  }
+  const provider = createProvider({
+    kind: "blockfrost",
+    url: demeterUrl(config.network, config.demeterApiKey),
+  });
+  const wallet = new MeshWallet({
+    networkId: NETWORK_IDS[config.network],
+    fetcher: provider,
+    submitter: provider,
+    key: { type: "mnemonic", words: config.mnemonic },
+  });
+  await wallet.init();
+  const issuerAddress = await wallet.getChangeAddress();
+  if (deserializeAddress(issuerAddress).pubKeyHash !== record.settings.authKeyHash) {
+    throw new Error("The mnemonic is not the issuer key named in the deployed Settings");
+  }
+  const token = new PointsBatches({
+    provider,
+    network: config.network,
+    wallet,
+    deployment: {
+      core: record.core,
+      settings: settingsRefFor(record.settings, NETWORK_IDS[config.network]),
+      referenceScripts: record.referenceScripts,
+    },
+  });
+
+  return {
+    issuerAddress,
+    policyId: token.module.policyId,
+    async buildBatchTx(actions, options) {
+      // The backend submits elsewhere, so cached positions and wallet UTxOs
+      // may already be spent.
+      CachedFetcher.wrap(provider).clearVolatile();
+      const { built, plan, expiresAt } = await token.buildBatchTx(actions, options);
+      if (built === null) return { tx: null, plan };
+      await built.sign();
+      if (!built.signedTx) throw new Error("The issuer wallet did not sign the batch");
+      return { tx: { txCbor: built.signedTx, txHash: built.txHash, expiresAt: expiresAt! }, plan };
+    },
+    async readHolding(owner, campaignTag) {
+      CachedFetcher.wrap(provider).clearVolatile();
+      const position = await token.readHolding(owner, campaignTag);
+      return position === null
+        ? null
+        : {
+            points: position.points,
+            address: position.utxo.output.address,
+            txHash: position.utxo.input.txHash,
+            outputIndex: position.utxo.input.outputIndex,
+          };
     },
   };
 }

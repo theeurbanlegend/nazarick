@@ -41,5 +41,16 @@ ledger-deploy delay="0": _install
 ledger-status: _install
     npx tsx src/cli.ts ledger-status
 
+# Deploy the points token: the CIP-113 core, the module's registration and the
+# reference scripts, recorded in deployments/tokens.<network>.json. Reuses the
+# issuer's Settings of a deployed ledger. Resumes a deploy that stopped part-way.
+points-deploy: _install
+    npx tsx src/cli.ts points-deploy
+
+# Print the deployed points token, and one position when given its owner
+# credential and campaign tag (hex).
+points-status owner="" tag="": _install
+    npx tsx src/cli.ts points-status {{owner}} {{tag}}
+
 clean:
     @rm -rf node_modules dist

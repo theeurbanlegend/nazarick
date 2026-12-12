@@ -23,6 +23,7 @@ import { launchParts } from "@contracts-library/meshjs";
 import {
   findSettingsUtxo,
   findValidator,
+  type OutRef,
   type TxProvider,
   LANGUAGE_VERSION,
   type SettingsRef,
@@ -52,8 +53,6 @@ export const VALIDITY_LEAD_MS = 30_000;
  * longer land once it is rebuilt.
  */
 export const CHECKPOINT_TTL_MS = 300_000;
-
-export type OutRef = { txHash: string; outputIndex: number };
 
 /** Everything that fixes one ledger's state UTxO. Persist it after init. */
 export type LedgerDeployment = {
