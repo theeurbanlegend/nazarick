@@ -1,5 +1,6 @@
 "use client";
 
+import { env } from "@/lib/env";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -373,7 +374,9 @@ function TransactionSheet({ event, data, onClose }: { event: LoyaltyEvent | null
             <p className="rounded-lg bg-canvas px-3 py-2.5 text-[13px] text-muted">
               {tx.status === "FAILED"
                 ? "The Cardano record failed, so these points were not credited to the customer."
-                : "Demo data: this Cardano status is simulated. An explorer link appears only when a real transaction hash exists."}{" "}
+                : env.apiMode === "mock"
+                  ? "Demo data: this Cardano status is simulated. An explorer link appears only when a real transaction hash exists."
+                  : "An explorer link appears once the batch holding this record has been sent."}{" "}
               Customer names and contact details are never written on-chain.
             </p>
           </div>

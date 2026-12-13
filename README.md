@@ -32,6 +32,37 @@ nazarick/
 └── README.md
 ```
 
+## Run it
+
+One command starts the database, the backend on Cardano preprod and the web app:
+
+```bash
+just frontend
+```
+
+Before the first run:
+
+1. Install Node 22 or newer, Yarn, Docker and [`just`](https://just.systems).
+2. Copy `backend/.env.example` to `backend/.env` and fill in:
+   - `JWT_SECRET` and `PLATFORM_OWNER_SALT`: long random values;
+   - `DEMETER_API_KEY`, `DEMETER_API_URL`, `DEMETER_SUBMIT_API_URL` and `DEMETER_SUBMIT_API_KEY`: a [Demeter](https://demeter.run) preprod project;
+   - `ISSUER_MNEMONIC`: the issuer wallet, funded with test ADA. Each new customer position locks 1.5 tADA and each batch pays a fee of about 0.4 to 0.6 tADA.
+3. `frontend/.env.local` is optional: `just frontend` sets the API mode and URL itself.
+
+The command starts Postgres in Docker, applies the migrations, loads sample data, starts the API on `http://localhost:8081/api/v1` and opens the web app on `http://localhost:3001`. It names any missing setting and stops. Stopping it also stops the API; the API log path is printed at start.
+
+| Setting | Effect |
+|---|---|
+| `BATCH_MAX_AGE_MINUTES=2 just frontend` | Points reach Cardano within about two minutes instead of a day |
+| `SEED=0 just frontend` | Skip the sample data (loading it replaces the sample shop and creates its positions again) |
+| `PORT=…`, `FRONTEND_PORT=…` | Use other ports |
+
+To run the web app alone on in-browser sample data, with no backend and no chain:
+
+```bash
+just frontend-mock
+```
+
 ## Quick Start
 
 ```bash
