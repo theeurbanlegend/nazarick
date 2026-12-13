@@ -104,6 +104,20 @@ describe("redeem flow", () => {
     expect(api.lookupCustomer).toHaveBeenCalledTimes(polls);
   });
 
+  it("keeps the 5-minute limit when a retry meets POINTS_CONFIRMING again", async () => {
+    const { api, flow, last } = setup();
+    api.redeemReward.mockRejectedValue(confirming(60));
+    api.lookupCustomer.mockResolvedValue(lookup(100));
+    flow.redeem();
+    await vi.advanceTimersByTimeAsync(POLL_TIMEOUT_MS - 1);
+    expect(last()?.status).toBe("recording");
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(last()).toEqual({ status: "timedOut" });
+    const attempts = api.redeemReward.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(api.redeemReward).toHaveBeenCalledTimes(attempts);
+  });
+
   it("long wait: no polling and no automatic retry", async () => {
     const { api, flow, last } = setup();
     api.redeemReward.mockRejectedValue(confirming(181));

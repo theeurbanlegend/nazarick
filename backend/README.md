@@ -7,10 +7,10 @@ Conventions: [`docs/api/CONVENTIONS.md`](../docs/api/CONVENTIONS.md).
 
 ```bash
 cp .env.example .env          # then set JWT_SECRET (and PLATFORM_OWNER_SALT) to long random values
-just -f backend/Justfile dev  # starts Postgres (docker compose), runs migrations, starts the API on :3000
+just -f backend/Justfile dev  # starts Postgres (docker compose), runs migrations, starts the API on :8081
 ```
 
-The API is served at `http://localhost:3000/api/v1`. Load sample data with `POST /api/v1/dev/seed`
+The API is served at `http://localhost:8081/api/v1`. Load sample data with `POST /api/v1/dev/seed`
 (or `just -f backend/Justfile seed`); the response lists the merchant login, join codes and customer codes.
 
 ## Test

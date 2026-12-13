@@ -64,6 +64,9 @@ export function createRedeemFlow({
   // One key per user action; kept for a resend after a network error, dropped
   // once the server has answered so a later attempt is a new action.
   let key: string | null = null;
+  // The 5-minute limit runs from the first POINTS_CONFIRMING of this action,
+  // so an automatic retry that meets POINTS_CONFIRMING again doesn't extend it.
+  let waitStartedAt: number | null = null;
 
   const set = (next: RedeemFlowState) => {
     state = next;
@@ -86,7 +89,11 @@ export function createRedeemFlow({
         const wait = Number(error.details?.retryAfterSeconds);
         const pending = Number(error.details?.pending ?? 0);
         if (Number.isFinite(wait) && wait <= SHORT_WAIT_MAX_SECONDS) {
-          const startedAt = now();
+          const startedAt = (waitStartedAt ??= now());
+          if (now() - startedAt >= POLL_TIMEOUT_MS) {
+            set({ status: "timedOut" });
+            return;
+          }
           set({ status: "recording", startedAt, pending });
           schedulePoll(gen, startedAt);
         } else {
@@ -138,6 +145,7 @@ export function createRedeemFlow({
   return {
     redeem() {
       if (busy() || state.status === "done") return;
+      waitStartedAt = null;
       set({ status: "submitting" });
       void attempt(generation);
     },
@@ -146,6 +154,7 @@ export function createRedeemFlow({
       if (timer) clearTimeout(timer);
       timer = null;
       key = null;
+      waitStartedAt = null;
       if (state.status !== "done") state = { status: "idle" };
     },
     get state() {

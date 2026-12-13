@@ -288,7 +288,8 @@ export interface TokenHolding {
   positionAddress: string;
   /** The position's current UTxO, as `txHash#index`. */
   utxoRef: string;
-  explorerUrl: string;
+  /** Null when the network has no public explorer (e.g. a local devnet). */
+  explorerUrl: string | null;
   /** Balance of the membership's CONFIRMED events in the ledger. */
   confirmedBalance: number;
   /** True when `quantity` equals `confirmedBalance`. */

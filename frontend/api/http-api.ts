@@ -4,13 +4,26 @@ import { ApiError, type ErrorBody } from "./types";
 /**
  * Real backend adapter. The only file that performs HTTP requests.
  */
-export function createHttpApi(baseUrl: string): Api {
+export interface RequestOptions {
+  token?: string;
+  customerToken?: string;
+  idempotencyKey?: string;
+  body?: unknown;
+}
+
+export type HttpRequest = <T>(
+  method: "GET" | "POST" | "PUT" | "PATCH",
+  path: string,
+  options?: RequestOptions,
+) => Promise<T>;
+
+export function createHttpRequest(baseUrl: string): HttpRequest {
   const root = baseUrl.replace(/\/+$/, "");
 
-  async function request<T>(
-    method: "GET" | "POST" | "PUT",
+  return async function request<T>(
+    method: "GET" | "POST" | "PUT" | "PATCH",
     path: string,
-    options: { token?: string; customerToken?: string; idempotencyKey?: string; body?: unknown } = {},
+    options: RequestOptions = {},
   ): Promise<T> {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (options.body !== undefined) headers["Content-Type"] = "application/json";
@@ -45,7 +58,11 @@ export function createHttpApi(baseUrl: string): Api {
       );
     }
     return data as T;
-  }
+  };
+}
+
+export function createHttpApi(baseUrl: string): Api {
+  const request = createHttpRequest(baseUrl);
 
   return {
     register: (body) => request("POST", "/auth/register", { body }),
@@ -66,7 +83,7 @@ export function createHttpApi(baseUrl: string): Api {
   };
 }
 
-function query(params: Record<string, string | number | undefined>): string {
+export function query(params: Record<string, string | number | undefined>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== "") search.set(key, String(value));

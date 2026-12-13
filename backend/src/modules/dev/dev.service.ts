@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { DataSource, EntityManager, In } from 'typeorm';
 import {
   BCRYPT_ROUNDS,
+  CHAIN_ANCHOR_ADAPTERS,
   SEED,
   SEED_FIXTURE_DEFAULT_PATH,
 } from '../../common/constants';
@@ -52,6 +53,8 @@ export class DevService {
       this.config.get('SEED_FIXTURE_PATH') ?? SEED_FIXTURE_DEFAULT_PATH,
     );
     const countryCode = this.config.get('DEFAULT_PHONE_COUNTRY_CODE');
+    const recordsOnChain =
+      this.config.get('CHAIN_ANCHOR') !== CHAIN_ANCHOR_ADAPTERS.FAKE;
     const contacts = fixture.customers.map((c) => ({
       ...c,
       normalized: normalizeContact(
@@ -181,7 +184,7 @@ export class DevService {
           const chainTx = await tx.save(
             tx.create(
               ChainTransaction,
-              entry.pending
+              entry.pending || recordsOnChain
                 ? {
                     loyaltyEventId: event.id,
                     network: this.config.get('CARDANO_NETWORK'),
@@ -190,7 +193,7 @@ export class DevService {
                 : this.historicChainTx(event.id, createdAt),
             ),
           );
-          if (entry.pending) pendingTxIds.push(chainTx.id);
+          if (entry.pending || recordsOnChain) pendingTxIds.push(chainTx.id);
           if (entry.type === EventType.REDEEM) {
             await tx.save(
               tx.create(Redemption, {
@@ -222,8 +225,8 @@ export class DevService {
     };
   }
 
-  // History predating this database has no real transaction to point at, so seeded
-  // past events carry a placeholder hash and are marked confirmed.
+  // On the fake chain, seeded past events carry a placeholder hash and are marked
+  // confirmed. On a real chain they are queued instead, so the tokens exist.
   private historicChainTx(
     eventId: string,
     createdAt: Date,

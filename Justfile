@@ -12,8 +12,13 @@ test:
 clean:
     just -f cardano/Justfile clean
 
+# Database, backend on Cardano preprod and the web app, wired together.
 frontend:
-    just -f frontend/Justfile dev
+    ./scripts/run-preprod.sh
+
+# The web app alone, on in-browser sample data (no backend, no chain).
+frontend-mock:
+    NEXT_PUBLIC_API_MODE=mock just -f frontend/Justfile dev
 
 backend:
     just -f backend/Justfile dev

@@ -1,5 +1,6 @@
 "use client";
 
+import { env } from "@/lib/env";
 import { useEffect, useId, useRef, useState } from "react";
 import { ImagePlus, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -406,10 +407,12 @@ function DataAndCardano() {
           Points earned and redeemed are recorded on Cardano so they can&apos;t be changed later. Customer names, phone numbers
           and emails are never written on-chain.
         </p>
-        <p className="rounded-lg bg-canvas px-3 py-2.5 text-[13px] text-muted">
-          Demo mode: no blockchain transactions are sent. Cardano statuses are simulated on the preprod test network, and no
-          wallet or keys are needed.
-        </p>
+        {env.apiMode === "mock" ? (
+          <p className="rounded-lg bg-canvas px-3 py-2.5 text-[13px] text-muted">
+            Demo mode: no blockchain transactions are sent. Cardano statuses are simulated on the preprod test network, and
+            no wallet or keys are needed.
+          </p>
+        ) : null}
       </div>
     </Section>
   );
