@@ -3,11 +3,13 @@
 import type { ReactNode } from "react";
 import { Toaster } from "sonner";
 import { ApiProvider } from "@/api/api-provider";
+import { ServiceBanner } from "@/components/ui/service-status";
 import { SessionProvider } from "@/lib/session";
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
     <ApiProvider>
+      <ServiceBanner />
       <SessionProvider>{children}</SessionProvider>
       <Toaster
         position="top-center"

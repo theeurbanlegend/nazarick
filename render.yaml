@@ -1,0 +1,49 @@
+services:
+  - type: web
+    name: jiranipoints-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: CARDANO_NETWORK
+        value: preprod
+      - key: CHAIN_ANCHOR
+        value: cardano
+      - key: BLOCKCHAIN_PROVIDER
+        value: demeter
+      - key: DATABASE_URL
+        sync: false
+      - key: FRONTEND_BASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: PLATFORM_OWNER_SALT
+        sync: false
+      - key: ISSUER_MNEMONIC
+        sync: false
+      - key: DEMETER_API_KEY
+        sync: false
+      - key: DEMETER_API_URL
+        sync: false
+      - key: DEMETER_SUBMIT_API_KEY
+        sync: false
+      - key: DEMETER_SUBMIT_API_URL
+        sync: false
+
+  - type: web
+    name: jiranipoints-web
+    runtime: node
+    plan: free
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start -- -p $PORT
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NEXT_PUBLIC_API_MODE
+        value: http
+      - key: NEXT_PUBLIC_API_BASE_URL
+        sync: false

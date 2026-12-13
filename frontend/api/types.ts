@@ -106,6 +106,13 @@ export interface AuthMe {
 }
 
 /** ChainTx.status of a loyalty event (used from Stage 2 onwards). */
+export interface Health {
+  status: "ok";
+  network: Network;
+  chainProvider: "UP" | "DOWN";
+  version: string;
+}
+
 export type ChainStatus = "NOT_SUBMITTED" | "PENDING" | "CONFIRMED" | "FAILED";
 
 export type Network = "preprod" | "preview" | "mainnet" | "devnet";

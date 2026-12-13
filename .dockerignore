@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/build
+**/.next
+**/.env
+**/.env.*
+!**/.env.example
+.git
+frontend
+docs
+tmp
+cardano/devnet
+cardano/blueprint
+cardano/on-chain/plutus.json

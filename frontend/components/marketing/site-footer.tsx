@@ -1,3 +1,4 @@
+import { ServiceStatusPill } from "@/components/ui/service-status";
 import { Mail, MapPin } from "lucide-react";
 import { Container } from "@/components/ui/container";
 import { Logo } from "@/components/ui/logo";
@@ -44,6 +45,7 @@ export function SiteFooter() {
           <p>
             © {BRAND.copyrightYear} {BRAND.name}. All rights reserved.
           </p>
+          <ServiceStatusPill className="text-faint" />
           <p>Loyalty records secured on Cardano.</p>
         </Container>
       </div>

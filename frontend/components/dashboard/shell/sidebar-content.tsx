@@ -1,4 +1,5 @@
 import { Logo } from "@/components/ui/logo";
+import { ServiceStatusPill } from "@/components/ui/service-status";
 import { ROUTES } from "@/lib/constants";
 import { SidebarMerchantCard } from "./sidebar-merchant-card";
 import { SidebarNav } from "./sidebar-nav";
@@ -15,6 +16,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         <SidebarNav onNavigate={onNavigate} />
       </div>
       <div className="shrink-0 border-t border-line p-3">
+        <ServiceStatusPill className="mb-2.5 px-2.5" />
         <SidebarMerchantCard onNavigate={onNavigate} />
       </div>
     </div>

@@ -6,6 +6,7 @@ import type {
   Campaign,
   CampaignStatus,
   EventPage,
+  Health,
   ListEventsParams,
   LoginRequest,
   LookupResult,
@@ -23,6 +24,8 @@ import type {
  * Every method rejects with `ApiError`.
  */
 export interface Api {
+  /** GET /health (no auth). Also wakes a backend that has gone idle. */
+  getHealth(): Promise<Health>;
   /** POST /auth/register */
   register(body: RegisterRequest): Promise<AuthResponse>;
   /** POST /auth/login */

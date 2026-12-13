@@ -1,3 +1,4 @@
+import { ServiceStatusPill } from "@/components/ui/service-status";
 import Link from "next/link";
 import { AuthBrandPanel } from "@/components/auth/auth-brand-panel";
 import { RedirectIfAuthenticated } from "@/components/auth/redirect-if-authenticated";
@@ -20,6 +21,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         </main>
         <footer className="text-center text-xs text-faint lg:text-left">
           © {BRAND.copyrightYear} {BRAND.name} · {BRAND.contactEmail}
+          <ServiceStatusPill className="ml-3 text-faint" />
         </footer>
       </div>
       <AuthBrandPanel />

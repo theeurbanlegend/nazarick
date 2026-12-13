@@ -96,6 +96,16 @@ To run the web app alone on in-browser sample data, with no backend and no chain
 just frontend-mock
 ```
 
+## Deploy
+
+The API and the web app run on [Render](https://render.com) (defined in `render.yaml`), and the database on [Supabase](https://supabase.com). The chain is Cardano preprod.
+
+| Part | Address |
+|---|---|
+| Web app | https://<web-service>.onrender.com |
+| API | https://<api-service>.onrender.com/api/v1 |
+| API health | https://<api-service>.onrender.com/api/v1/health |
+
 ## Quick Start
 
 ```bash

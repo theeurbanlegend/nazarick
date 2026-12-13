@@ -1,4 +1,5 @@
 import { Logo } from "@/components/ui/logo";
+import { ServiceStatusPill } from "@/components/ui/service-status";
 import { BRAND } from "@/lib/constants";
 
 /** Customer-facing pages: phone-first, no dashboard chrome. */
@@ -11,6 +12,7 @@ export default function CustomerLayout({ children }: { children: React.ReactNode
           Powered by <Logo size="sm" className="scale-90" />
         </span>
         <span>{BRAND.tagline}</span>
+        <ServiceStatusPill className="text-faint" />
       </footer>
     </div>
   );

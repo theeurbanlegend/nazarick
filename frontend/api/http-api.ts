@@ -65,6 +65,7 @@ export function createHttpApi(baseUrl: string): Api {
   const request = createHttpRequest(baseUrl);
 
   return {
+    getHealth: () => request("GET", "/health"),
     register: (body) => request("POST", "/auth/register", { body }),
     login: (body) => request("POST", "/auth/login", { body }),
     me: (token) => request("GET", "/auth/me", { token }),

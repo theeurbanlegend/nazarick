@@ -176,6 +176,9 @@ const unauthenticated = () =>
 
 export function createMockApi(): Api {
   return {
+    async getHealth() {
+      return { status: "ok", network: "preprod", chainProvider: "UP", version: "mock" };
+    },
     async register({ email, password, business }) {
       const db = load();
       const normalisedEmail = email.trim().toLowerCase();
