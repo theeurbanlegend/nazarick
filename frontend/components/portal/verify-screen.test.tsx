@@ -70,6 +70,14 @@ describe("Verify on Cardano", () => {
     expect(screen.queryByText("Matches your balance")).not.toBeInTheDocument();
   });
 
+  it("omits the explorer link when the network has none", async () => {
+    renderWith(vi.fn().mockResolvedValue({ ...holding, network: "devnet", explorerUrl: null }));
+    expect(await screen.findByTestId("holding-quantity")).toHaveTextContent("8");
+    expect(screen.queryByRole("link", { name: /view on cardano explorer/i })).not.toBeInTheDocument();
+    expect(screen.getByText(holding.utxoRef)).toBeInTheDocument();
+    expect(screen.getByText("No public explorer is available for this network.")).toBeInTheDocument();
+  });
+
   it("shows the next-batch empty state on 404", async () => {
     renderWith(vi.fn().mockRejectedValue(new ApiError("NOT_FOUND", "Not found", 404)));
     expect(await screen.findByText("Your points will appear on Cardano with the next batch.")).toBeInTheDocument();

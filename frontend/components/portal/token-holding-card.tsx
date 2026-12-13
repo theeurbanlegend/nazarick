@@ -60,15 +60,19 @@ export function TokenHoldingCard({ holding }: { holding: TokenHolding }) {
         <p className="mt-1 break-all font-mono text-xs text-ink-soft" title={holding.positionAddress}>
           {holding.utxoRef}
         </p>
-        <a
-          href={holding.explorerUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={buttonVariants({ variant: "secondary", size: "sm", className: "mt-3" })}
-        >
-          <ExternalLink aria-hidden="true" />
-          View on Cardano explorer
-        </a>
+        {holding.explorerUrl ? (
+          <a
+            href={holding.explorerUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonVariants({ variant: "secondary", size: "sm", className: "mt-3" })}
+          >
+            <ExternalLink aria-hidden="true" />
+            View on Cardano explorer
+          </a>
+        ) : (
+          <p className="mt-3 text-xs text-muted">No public explorer is available for this network.</p>
+        )}
       </section>
 
       <details className="group rounded-2xl border border-line bg-surface p-5 shadow-card">
