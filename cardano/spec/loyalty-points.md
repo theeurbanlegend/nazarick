@@ -1,6 +1,6 @@
 # Loyalty points: CIP-113 module specification
 
-> **Current design since 12 Dec 2026 (22:17).** It was set aside on 11 Dec for ledger checkpoints ([`ledger-checkpoints.md`](ledger-checkpoints.md), now archived on `archive/ledger-checkpoints`) and then brought back, with every action sent in batch transactions (§4, T B). The module was restored from `archive/cip113-positions`.
+> **Current design since 12 Dec 2026 (22:17).** It was set aside on 11 Dec for an earlier ledger design (archived on the `archive/ledger-checkpoints` branch) and then brought back, with every action sent in batch transactions (§4, T B). The module was restored from `archive/cip113-positions`.
 
 Status: **T1 complete: validators, the off-chain batch builder, and the devnet end-to-end test with the real Plutus logic** (12 Dec 2026). The preprod deployment and the backend's batch anchoring are T2.
 - Transaction shapes, the membership token, batching, contention and the Settings-held issuer key are verified on a Yaci devnet against IOG's CIP-113 core.
@@ -337,7 +337,7 @@ class PointsBatches {
 
 `just -f cardano/off-chain/Justfile points-deploy` runs every step, records each as it lands in `cardano/off-chain/deployments/tokens.<network>.json`, and resumes a run that stopped part-way.
 
-1. **Issuer Settings:** reuse the instance the checkpoint ledger launched on the network, when there is one; else launch one holding the issuer key hash.
+1. **Issuer Settings:** reuse the instance already launched on the network, when there is one; else launch one holding the issuer key hash.
 2. **Deploy the CIP-113 core** (registry, PLB, PLG, delegates, protocol params, issuance template, upgrade authority): six stake registrations and four genesis transactions, each spending a one-shot reference. The code is ContractsLibrary's devnet bootstrap, vendored in `cardano/off-chain/src/cip113-core/` (it isn't in the published package). No reusable preprod deployment exists.
 3. **Register this module (T0):** stake-register the three logic scripts, then insert the registry node. `transfer_logic` has no parameters, so its hash is the same in every deployment on a network; an existing registration is left alone.
 4. **Store the reference scripts:** the seven scripts every batch runs (PLB, PLG, core third-party, issuance logic, the token's issuance mint, `minting_logic`, `third_party_logic`), each in its own output at the core's always-fail address, where nothing can spend it.
