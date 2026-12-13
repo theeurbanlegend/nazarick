@@ -1,4 +1,5 @@
-import type { CampaignPatch, CampaignRecord, NewCampaignInput } from "@/api/loyalty-model";
+import { isLive, liveCreateCampaign, liveSnapshot, liveUpdateCampaign } from "@/api/live-loyalty";
+import type { CampaignPatch, CampaignRecord, LoyaltySnapshot, NewCampaignInput } from "@/api/loyalty-model";
 import { insertCampaign, loyaltySnapshot, patchCampaign } from "@/api/mock-store";
 import { ApiError, type LoyaltyEvent } from "@/api/types";
 import { MOCK_LATENCY_MS } from "./constants";
@@ -33,6 +34,15 @@ export function settle<T>(produce: () => T): Promise<T> {
   );
 }
 
+/** The merchant's data, from the backend in http mode and the mock store otherwise. */
+export function withSnapshot<T>(businessId: string, produce: (snapshot: LoyaltySnapshot, now: number) => T): Promise<T> {
+  if (isLive) return liveSnapshot(businessId).then((snapshot) => produce(snapshot, Date.now()));
+  return settle(() => {
+    const now = Date.now();
+    return produce(loyaltySnapshot(businessId, now), now);
+  });
+}
+
 export const notFound = (what: string) => new ApiError("NOT_FOUND", `We couldn't find that ${what}.`, 404);
 
 export interface CampaignsData {
@@ -44,9 +54,7 @@ export interface CampaignsData {
 }
 
 export function fetchCampaigns(businessId: string): Promise<CampaignsData> {
-  return settle(() => {
-    const now = Date.now();
-    const snapshot = loyaltySnapshot(businessId, now);
+  return withSnapshot(businessId, (snapshot, now) => {
     return { views: deriveCampaignViews(snapshot), events: snapshot.events, joins: snapshot.memberships, now };
   });
 }
@@ -59,9 +67,7 @@ export interface CampaignData {
 }
 
 export function fetchCampaign(businessId: string, campaignId: string): Promise<CampaignData> {
-  return settle(() => {
-    const now = Date.now();
-    const snapshot = loyaltySnapshot(businessId, now);
+  return withSnapshot(businessId, (snapshot, now) => {
     const view = deriveCampaignViews(snapshot).find((v) => v.campaign.id === campaignId);
     if (!view) throw notFound("campaign");
     return { view, events: snapshot.events.filter((e) => e.campaignId === campaignId), now };
@@ -72,6 +78,7 @@ export function createCampaign(
   business: { id: string; name: string },
   input: NewCampaignInput,
 ): Promise<CampaignRecord> {
+  if (isLive) return liveCreateCampaign(input);
   return settle(() => insertCampaign(business.id, business.name, input, Date.now()));
 }
 
@@ -81,9 +88,8 @@ export function createCampaign(
  * so existing balances keep their meaning.
  */
 export function updateCampaign(businessId: string, campaignId: string, patch: CampaignPatch): Promise<CampaignRecord> {
-  return settle(() => {
-    const now = Date.now();
-    const snapshot = loyaltySnapshot(businessId, now);
+  if (isLive) return liveUpdateCampaign(campaignId, patch);
+  return withSnapshot(businessId, (snapshot, now) => {
     const view = deriveCampaignViews(snapshot).find((v) => v.campaign.id === campaignId);
     if (!view) throw notFound("campaign");
     const current = view.campaign;
@@ -110,9 +116,7 @@ export interface CustomersData {
 }
 
 export function fetchCustomers(businessId: string): Promise<CustomersData> {
-  return settle(() => {
-    const now = Date.now();
-    const snapshot = loyaltySnapshot(businessId, now);
+  return withSnapshot(businessId, (snapshot, now) => {
     return { customers: deriveCustomerViews(snapshot, now), campaigns: snapshot.campaigns, now };
   });
 }
@@ -126,9 +130,7 @@ export interface CustomerData {
 }
 
 export function fetchCustomer(businessId: string, customerId: string): Promise<CustomerData> {
-  return settle(() => {
-    const now = Date.now();
-    const snapshot = loyaltySnapshot(businessId, now);
+  return withSnapshot(businessId, (snapshot, now) => {
     const view = deriveCustomerViews(snapshot, now).find((v) => v.customer.id === customerId);
     if (!view) throw notFound("customer");
     return {

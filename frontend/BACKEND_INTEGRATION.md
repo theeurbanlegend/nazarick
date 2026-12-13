@@ -15,13 +15,13 @@ The app picks the `Api` implementation once, in `api/api-provider.tsx`, from two
 | Variable | Values | Default |
 |---|---|---|
 | `NEXT_PUBLIC_API_MODE` | `mock` or `http` | `mock` |
-| `NEXT_PUBLIC_API_BASE_URL` | Base URL including `/api/v1` | `http://localhost:3000/api/v1` |
+| `NEXT_PUBLIC_API_BASE_URL` | Base URL including `/api/v1` | `http://localhost:8081/api/v1` |
 
 To use the real backend, create `frontend/.env.local` with:
 
 ```bash
 NEXT_PUBLIC_API_MODE=http
-NEXT_PUBLIC_API_BASE_URL=http://localhost:3000/api/v1   # or the deployed API
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8081/api/v1   # or the deployed API
 ```
 
 Then restart `npm run dev` (or rebuild: these values are inlined at build time). In `http` mode a failed request is shown as an error. It **never** falls back to mock data.
@@ -43,14 +43,24 @@ Components call the API only through `useApi()` (`api/api.ts`). Only `api/http-a
 
 There is no `getBalanceProof` (the `/proof` endpoint was removed from the contract), and no Merkle proof, checkpoint or receipt UI.
 
-### Still on the mock store (not yet wired to the API)
+### Through `api/live-loyalty.ts` in `http` mode
 
-These screens call `lib/loyalty-service.ts` / `lib/merchant-store.ts`, which read the in-browser mock store in **both** modes. Each needs moving onto `useApi()` before the app is fully live:
+The campaign, customer, counter and card screens call `lib/loyalty-service.ts` and `lib/merchant-store.ts`. In `mock` mode these read the in-browser store. In `http` mode they call the backend through `api/live-loyalty.ts`, which maps the contract's shapes onto the records the screens use:
 
-- campaign create, edit, pause and resume (`createCampaign`, `updateCampaign`, `getCampaign`);
-- earn (`earnPoints`) and the counter's customer search. The contract's lookup is by code only; name and phone search has no endpoint;
-- customers list and profile (`listMerchantCustomers`), transactions, rewards and analytics (derived client-side);
-- public join and the customer card (`getPublicCampaign`, `joinCampaign`, `getCustomerLoyalty`).
+| Screen | Endpoints |
+|---|---|
+| Campaign list, detail, create, edit, pause and resume | `GET /campaigns`, `POST /campaigns`, `PATCH /campaigns/{id}` |
+| Customers, transactions, rewards, analytics, counter search | `GET /merchant/customers`, `GET /loyalty/events` (all pages) |
+| Earn | `POST /loyalty/earn` + `Idempotency-Key` |
+| Join page | `GET /public/campaigns/{joinCode}`, `POST /public/campaigns/{joinCode}/join` |
+| Customer card | `GET /customer/me` with the token saved at join |
+
+Limits in `http` mode, because the contract has no field or endpoint for them:
+
+- the counter search matches a customer's name or code, not their phone number;
+- a customer's card opens only on the device that joined (it holds the customer token), so the "open card" link on the merchant's customer profile shows "not found";
+- campaign description, category, minimum purchase, welcome bonus and reward image are not stored;
+- staff can record a visit only for a customer who has joined that campaign.
 
 ## Request rules
 
@@ -87,7 +97,7 @@ The `/me/verify/:membershipId` page (linked from the customer's card) shows:
 
 - `quantity`, as points held on Cardano;
 - `matchesLedger`, as "Matches your balance" (true) or "Updating: your latest points are still being recorded" (false);
-- `utxoRef`, with a link to `explorerUrl`;
+- `utxoRef`, with a link to `explorerUrl` (when it is null, as on a local devnet, the link is replaced by a short note);
 - `asOf`, as "Last checked";
 - `policyId`, `assetName` and `positionAddress` under "Token details".
 

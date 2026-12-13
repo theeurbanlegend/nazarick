@@ -7,6 +7,14 @@ import type {
   LoyaltySnapshot,
   Membership,
 } from "@/api/loyalty-model";
+import {
+  isLive,
+  latestSnapshot,
+  liveEarn,
+  liveJoin,
+  livePortal,
+  livePublicCampaign,
+} from "@/api/live-loyalty";
 import { mockPublicBusiness } from "@/api/mock-api";
 import { lifecycleError, membershipFor } from "@/api/mock-loyalty";
 import {
@@ -25,7 +33,7 @@ import { ApiError, type Business, type LoyaltyEvent } from "@/api/types";
 import { deriveCampaignViews, deriveCustomerViews, type CustomerView } from "./loyalty-derive";
 import { deriveAnalytics, deriveRewards, type Analytics, type RewardView } from "./loyalty-reports";
 import { calculateEarn } from "./loyalty-rules";
-import { notFound, settle } from "./merchant-store";
+import { notFound, settle, withSnapshot } from "./merchant-store";
 import { toE164Kenya } from "./validation";
 
 /**
@@ -67,13 +75,12 @@ export interface CustomerMatch {
  * `GET /merchant/customers?q=` call on the backend.
  */
 export function searchCustomers(merchant: MerchantContext, query: string): Promise<CustomerView[]> {
-  return settle(() => {
-    const now = Date.now();
+  return withSnapshot(merchant.businessId, (snapshot, now) => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
     const digits = q.replace(/\D/g, "");
     const code = q.replace(/^jiranipoints:customer:/, "").toUpperCase();
-    return deriveCustomerViews(loyaltySnapshot(merchant.businessId, now), now)
+    return deriveCustomerViews(snapshot, now)
       .filter(({ customer: c }) => {
         if (c.customerCode === code) return true;
         if (c.name.toLowerCase().includes(q)) return true;
@@ -97,9 +104,7 @@ export interface CounterCustomer {
 }
 
 export function fetchCounterCustomer(merchant: MerchantContext, customerId: string): Promise<CounterCustomer> {
-  return settle(() => {
-    const now = Date.now();
-    const snapshot = loyaltySnapshot(merchant.businessId, now);
+  return withSnapshot(merchant.businessId, (snapshot, now) => {
     const view = deriveCustomerViews(snapshot, now).find((v) => v.customer.id === customerId);
     if (!view) throw notFound("customer");
     return { view, campaigns: snapshot.campaigns, now };
@@ -108,13 +113,15 @@ export function fetchCounterCustomer(merchant: MerchantContext, customerId: stri
 
 /** The id to send as `membershipId` for this customer in this campaign (a first earn enrols them). */
 export function membershipIdForCustomer(merchant: MerchantContext, campaignId: string, customerId: string): string {
-  return membershipIdFor(loyaltySnapshot(merchant.businessId, Date.now()), campaignId, customerId);
+  const snapshot = isLive ? latestSnapshot() : loyaltySnapshot(merchant.businessId, Date.now());
+  return membershipIdFor(snapshot, campaignId, customerId);
 }
 
 // ---------------------------------------------------------------------------
 // POST /loyalty/earn (Idempotency-Key)
 
 export function earnPoints(merchant: MerchantContext, req: EarnRequest, idempotencyKey: string): Promise<EarnResponse> {
+  if (isLive) return liveEarn(req, idempotencyKey);
   return settle(() => {
     const fingerprint = JSON.stringify(["earn", req]);
     const replayed = replay<EarnResponse>(idempotencyKey, fingerprint);
@@ -193,9 +200,7 @@ export interface TransactionsData {
 }
 
 export function fetchTransactions(merchant: MerchantContext): Promise<TransactionsData> {
-  return settle(() => {
-    const now = Date.now();
-    const { events, campaigns, customers } = loyaltySnapshot(merchant.businessId, now);
+  return withSnapshot(merchant.businessId, ({ events, campaigns, customers }, now) => {
     return { events, campaigns, customers, now };
   });
 }
@@ -204,16 +209,14 @@ export function fetchTransactions(merchant: MerchantContext): Promise<Transactio
 // Rewards and analytics (derived client-side until the backend adds report endpoints)
 
 export function fetchRewards(merchant: MerchantContext): Promise<{ rewards: RewardView[]; now: number }> {
-  return settle(() => {
-    const now = Date.now();
-    return { rewards: deriveRewards(loyaltySnapshot(merchant.businessId, now), now), now };
+  return withSnapshot(merchant.businessId, (snapshot, now) => {
+    return { rewards: deriveRewards(snapshot, now), now };
   });
 }
 
 export function fetchAnalytics(merchant: MerchantContext): Promise<Analytics & { now: number }> {
-  return settle(() => {
-    const now = Date.now();
-    return { ...deriveAnalytics(loyaltySnapshot(merchant.businessId, now), now), now };
+  return withSnapshot(merchant.businessId, (snapshot, now) => {
+    return { ...deriveAnalytics(snapshot, now), now };
   });
 }
 
@@ -241,6 +244,7 @@ function publicCampaign(idOrCode: string, now: number): PublicCampaign & { snaps
 }
 
 export function fetchPublicCampaign(idOrCode: string): Promise<PublicCampaign> {
+  if (isLive) return livePublicCampaign(idOrCode);
   return settle(() => {
     const { snapshot: _snapshot, ...rest } = publicCampaign(idOrCode, Date.now());
     void _snapshot;
@@ -261,6 +265,7 @@ export interface PortalData extends PublicCampaign {
  * (or, in mock mode only, their phone number).
  */
 export function fetchPortal(campaignId: string, identifier: string): Promise<PortalData> {
+  if (isLive) return livePortal(campaignId);
   return settle(() => {
     const now = Date.now();
     const { snapshot, ...pub } = publicCampaign(campaignId, now);
@@ -292,6 +297,7 @@ export interface JoinResult {
 }
 
 export function joinCampaign(joinCode: string, req: JoinRequest): Promise<JoinResult> {
+  if (isLive) return liveJoin(joinCode, req);
   return settle(() => {
     const now = Date.now();
     const { snapshot, campaign } = publicCampaign(joinCode, now);
