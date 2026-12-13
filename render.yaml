@@ -7,6 +7,18 @@ services:
     dockerContext: .
     healthCheckPath: /api/v1/health
     envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: CUSTOMER_TOKEN_EXPIRES_IN
+        value: 365d
+      - key: DEFAULT_PHONE_COUNTRY_CODE
+        value: "254"
+      - key: BATCH_MAX_ACTIONS
+        value: "25"
+      - key: BATCH_MAX_AGE_MINUTES
+        value: "2"
       - key: CARDANO_NETWORK
         value: preprod
       - key: CHAIN_ANCHOR
