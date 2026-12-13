@@ -15,7 +15,6 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { hasBundledBlueprint, type OutRef } from "./chain.js";
 import { deployCore, registerScriptStake } from "./cip113-core/deploy.js";
-import { launchIssuerSettings } from "./ledger-chain.js";
 import { resolveNetwork, waitForTx } from "./node.js";
 import { type BatchAction, membershipName, POSITION_LOVELACE } from "./points.js";
 import {
@@ -25,7 +24,7 @@ import {
   PointsBatches,
   type PointsDeployment,
 } from "./points-chain.js";
-import { settingsRefFor } from "./settings.js";
+import { launchIssuerSettings, settingsRefFor } from "./settings.js";
 
 // The points token end to end on a Yaci devnet: deploy the CIP-113 core,
 // register the module, then join, earn and redeem in mixed batches, and check

@@ -1,6 +1,5 @@
-# Off-chain component (MeshJS + contracts-library, beta) — the checkpoint
-# ledger's transactions, trees and proofs; the issuer key lives in a Settings
-# instance
+# Off-chain component (MeshJS + contracts-library, beta) — the points token's
+# deploy and batch transactions; the issuer key lives in a Settings instance
 # Part of nazarick
 #
 # @meshsdk/core is pinned exactly in package.json, within the Mesh 2 peer
@@ -27,23 +26,13 @@ build: _install
 test: _install
     @npm run --silent test
 
-# Status: the loaded blueprint, env readiness and the deployed ledger.
+# Status: the loaded blueprint, env readiness and the deployed points token.
 dev: _install
     npm run start
 
-# Deploy the checkpoint ledger: the issuer's Settings, the init and the
-# reference script, recorded in deployments/ledger.<network>.json. Resumes a
-# deploy that stopped part-way. <delay> is the Settings apply delay in ms.
-ledger-deploy delay="0": _install
-    npx tsx src/cli.ts ledger-deploy {{delay}}
-
-# Print the deployed ledger's current on-chain header.
-ledger-status: _install
-    npx tsx src/cli.ts ledger-status
-
 # Deploy the points token: the CIP-113 core, the module's registration and the
-# reference scripts, recorded in deployments/tokens.<network>.json. Reuses the
-# issuer's Settings of a deployed ledger. Resumes a deploy that stopped part-way.
+# reference scripts, recorded in deployments/tokens.<network>.json, after
+# launching the issuer's Settings. Resumes a deploy that stopped part-way.
 points-deploy: _install
     npx tsx src/cli.ts points-deploy
 

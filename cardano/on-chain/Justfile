@@ -1,11 +1,11 @@
 # On-chain component (Aiken + contracts-library, beta)
 # Part of nazarick
 #
-# The Settings validator the checkpoint validator reads is not built here: it
+# The Settings validator the points validators read is not built here: it
 # ships precompiled in @contracts-library/meshjs. The off-chain component
-# launches the issuer's Settings as part of deploying the ledger (from the
+# launches the issuer's Settings as part of deploying the token (from the
 # cardano directory):
-#   just -f off-chain/Justfile ledger-deploy
+#   just -f off-chain/Justfile points-deploy
 
 build:
     @aiken build

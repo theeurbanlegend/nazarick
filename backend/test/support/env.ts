@@ -14,7 +14,6 @@ process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 process.env.FAKE_CHAIN_FOUND_AFTER_MS = '0';
 process.env.FAKE_CHAIN_FAIL_RATE = '0';
 process.env.CHAIN_ANCHOR = 'fake';
-process.env.CHAIN_MODEL = 'tokens';
 process.env.BATCH_MAX_ACTIONS = '';
 process.env.BATCH_MAX_AGE_MINUTES = '';
 process.env.BLOCKCHAIN_PROVIDER = 'fake';

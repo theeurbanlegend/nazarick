@@ -9,7 +9,7 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Conventions
 
-- One document per protocol or feature (e.g. `ledger-checkpoints.md`). Add new ones next
+- One document per protocol or feature (e.g. `loyalty-points.md`). Add new ones next
   to it and list them below.
 - Each document describes **actors**, **assets**, **validators** (parameters,
   datum, redeemer, and the rules they enforce), **transactions** (inputs,
@@ -23,6 +23,3 @@ against: if the code and the spec disagree, one of them is wrong.
 
 - [`loyalty-points.md`](loyalty-points.md): the CIP-113 points module, the
   current design: per-customer positions, changed in batch transactions.
-- [`ledger-checkpoints.md`](ledger-checkpoints.md): the checkpoint ledger,
-  superseded by the points module; it stays deployed until the token path
-  passes on preprod.

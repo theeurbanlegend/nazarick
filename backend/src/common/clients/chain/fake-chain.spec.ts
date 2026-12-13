@@ -1,19 +1,19 @@
-import {
-  decodeHeaderDatum,
-  genesisHeader,
-  headerHash,
-} from 'nazarick-off-chain/ledger';
 import { TxRejectedError } from './blockchain-provider.interface';
 import { FakeBlockchainProvider } from './fake-blockchain.provider';
 import { FakeChainAnchor } from './fake-chain.anchor';
 import { FakeChainState } from './fake-chain.state';
 
-const header = {
-  ...genesisHeader(1_000),
-  epoch: 1,
-  prevHeaderHash: headerHash(genesisHeader(0)),
-  stateRoot: 'ab'.repeat(32),
+const join = {
+  owner: 'ab'.repeat(28),
+  campaignTag: 'cd'.repeat(28),
+  delta: 5n,
+  eventIds: ['e1'],
 };
+
+async function buildJoin(state?: FakeChainState) {
+  const { tx } = await new FakeChainAnchor(state).buildBatchTx([join], 10);
+  return tx!;
+}
 
 describe('fake chain adapters', () => {
   it('submits the built tx and finds it after the configured delay', async () => {
@@ -23,7 +23,7 @@ describe('fake chain adapters', () => {
       foundAfterMs: 10_000,
       now: () => now,
     });
-    const built = await new FakeChainAnchor().buildCheckpointTx(header);
+    const built = await buildJoin();
     expect(built.txHash).toMatch(/^[0-9a-f]{64}$/);
 
     await expect(provider.submitTx(built.txCbor)).resolves.toEqual({
@@ -40,23 +40,22 @@ describe('fake chain adapters', () => {
     });
   });
 
-  it('reads back the header datum of a submitted checkpoint only', async () => {
+  it('records the positions of a submitted batch only', async () => {
     const state = new FakeChainState();
     const provider = new FakeBlockchainProvider({
       failRate: 0,
       foundAfterMs: 0,
       state,
     });
-    const built = await new FakeChainAnchor(state).buildCheckpointTx(header);
-    await expect(provider.getInlineDatums(built.txHash)).resolves.toBeNull();
+    const anchor = new FakeChainAnchor(state);
+    const built = await buildJoin(state);
+    await expect(
+      anchor.readHolding(join.owner, join.campaignTag),
+    ).resolves.toBeNull();
     await provider.submitTx(built.txCbor);
-    const datums = await provider.getInlineDatums(built.txHash);
-    expect(datums?.map(decodeHeaderDatum)).toEqual([header]);
-  });
-
-  it('starts from a genesis header at epoch 0', async () => {
-    const genesis = await new FakeChainAnchor().genesisHeader();
-    expect(genesis.epoch).toBe(0);
+    await expect(
+      anchor.readHolding(join.owner, join.campaignTag),
+    ).resolves.toMatchObject({ points: 5n, txHash: built.txHash });
   });
 
   it('rejects submissions at the configured failure rate', async () => {
@@ -65,7 +64,7 @@ describe('fake chain adapters', () => {
       foundAfterMs: 0,
       random: () => 0.1,
     });
-    const built = await new FakeChainAnchor().buildCheckpointTx(header);
+    const built = await buildJoin();
     await expect(provider.submitTx(built.txCbor)).rejects.toBeInstanceOf(
       TxRejectedError,
     );
@@ -78,7 +77,7 @@ describe('fake chain adapters', () => {
       foundAfterMs: 0,
       state,
     });
-    const built = await new FakeChainAnchor(state).buildCheckpointTx(header);
+    const built = await buildJoin(state);
     await expect(provider.getTxStatus(built.txHash)).resolves.toEqual({
       found: false,
       confirmations: 0,

@@ -55,9 +55,9 @@ export class MerchantService {
       [businessId, scope],
     );
 
-    // "Issued" excludes earns that FAILED before failed checkpoints requeued
-    // their events. "Failed" counts events waiting again after a failed
-    // checkpoint; "pending" counts the rest in flight, so the two don't overlap.
+    // "Issued" excludes earns marked FAILED. "Failed" counts events waiting
+    // again after a failed batch; "pending" counts the rest in flight, so the
+    // two don't overlap.
     const [row]: OverviewRow[] = await this.memberships.query(
       `SELECT
          COALESCE(SUM(CASE WHEN e.type = $3 AND ct.status <> $5 THEN e.points_delta ELSE 0 END), 0) AS points_issued,

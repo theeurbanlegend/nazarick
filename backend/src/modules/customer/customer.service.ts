@@ -7,7 +7,6 @@ import {
 } from '../../common/constants';
 import { notFound, unauthenticated } from '../../common/errors/app.exception';
 import {
-  BalanceProof,
   CustomerLoyalty,
   TokenHolding,
 } from '../../common/presenters/api-types';
@@ -23,7 +22,6 @@ import {
 } from '../../database/repositories';
 import { isUuid } from '../../common/util/cursor';
 import { AppConfig } from '../../config/app-config.service';
-import { CheckpointProofService } from '../chain/checkpoint-proof.service';
 import { PositionKeys } from '../chain/position-keys';
 import { LedgerService } from '../ledger/ledger.service';
 
@@ -33,7 +31,6 @@ export class CustomerService {
     private readonly customers: CustomerRepository,
     private readonly memberships: MembershipRepository,
     private readonly ledger: LedgerService,
-    private readonly proofs: CheckpointProofService,
     private readonly keys: PositionKeys,
     private readonly config: AppConfig,
     @Inject(CHAIN_ANCHOR) private readonly anchor: ChainAnchor,
@@ -102,23 +99,5 @@ export class CustomerService {
       matchesLedger: quantity === confirmedBalance,
       asOf: new Date().toISOString(),
     };
-  }
-
-  async balanceProof(
-    customerId: string,
-    membershipId: string,
-  ): Promise<BalanceProof> {
-    if (!isUuid(membershipId)) throw notFound('Membership');
-    const membership = await this.memberships.findOne({
-      where: { id: membershipId, customerId },
-      relations: { campaign: true },
-    });
-    if (!membership?.campaign) throw notFound('Membership');
-    const proof = await this.proofs.prove(
-      membership.campaign.businessId,
-      membership.id,
-    );
-    if (!proof) throw notFound('Confirmed balance proof');
-    return proof;
   }
 }

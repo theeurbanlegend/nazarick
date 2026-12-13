@@ -11,10 +11,9 @@ import {
 } from 'typeorm';
 import { ChainStatus, Network } from '../../common/types/enums';
 import { ChainBatch } from './chain-batch.entity';
-import { Checkpoint } from './checkpoint.entity';
 import { LoyaltyEvent } from './loyalty-event.entity';
 
-/** One event's view of its chain status: it mirrors the batch (or checkpoint) that carries the event. */
+/** One event's view of its chain status: it mirrors the batch that carries the event. */
 @Entity('chain_transactions')
 export class ChainTransaction {
   @PrimaryGeneratedColumn('uuid')
@@ -28,17 +27,6 @@ export class ChainTransaction {
   })
   @JoinColumn({ name: 'loyalty_event_id' })
   loyaltyEvent?: LoyaltyEvent;
-
-  /** Null while the event waits for the next checkpoint. */
-  @Column({ type: 'uuid', nullable: true })
-  @Index()
-  checkpointId!: string | null;
-
-  @ManyToOne(() => Checkpoint, (cp) => cp.chainTransactions, {
-    onDelete: 'SET NULL',
-  })
-  @JoinColumn({ name: 'checkpoint_id' })
-  checkpoint?: Checkpoint;
 
   /** Null while the event waits for a batch, and for an event that needed no transaction. */
   @Column({ type: 'uuid', nullable: true })

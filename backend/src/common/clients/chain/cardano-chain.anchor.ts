@@ -1,13 +1,10 @@
-import type { LedgerSigner, PointsSigner } from 'nazarick-off-chain/node' with {
+import type { PointsSigner } from 'nazarick-off-chain/node' with {
   'resolution-mode': 'import',
 };
 import {
   BatchAction,
   BuiltBatch,
-  BuiltTx,
   ChainAnchor,
-  ChainHead,
-  CheckpointHeader,
   PositionHolding,
 } from './chain-anchor.interface';
 
@@ -22,13 +19,12 @@ type OffChain = typeof import('nazarick-off-chain/node', {
 });
 
 /**
- * Signs with the issuer key against the points token and the checkpoint ledger
- * deployed on a public network (both recorded in the off-chain package).
+ * Signs with the issuer key against the points token deployed on a public
+ * network (recorded in the off-chain package).
  * Submission stays with the BlockchainProvider.
  */
 export class CardanoChainAnchor implements ChainAnchor {
   private points?: Promise<PointsSigner>;
-  private ledger?: Promise<LedgerSigner>;
 
   constructor(private readonly settings: CardanoChainAnchorSettings) {}
 
@@ -50,18 +46,6 @@ export class CardanoChainAnchor implements ChainAnchor {
     return (await this.loadPoints()).readHolding(owner, campaignTag);
   }
 
-  async genesisHeader(): Promise<CheckpointHeader> {
-    return (await this.loadLedger()).genesisHeader();
-  }
-
-  async chainHead(): Promise<ChainHead> {
-    return (await this.loadLedger()).chainHead();
-  }
-
-  async buildCheckpointTx(header: CheckpointHeader): Promise<BuiltTx> {
-    return (await this.loadLedger()).buildCheckpointTx(header);
-  }
-
   private loadPoints(): Promise<PointsSigner> {
     this.points ??= this.load((offChain) =>
       offChain.createPointsSigner(this.signerConfig()),
@@ -70,16 +54,6 @@ export class CardanoChainAnchor implements ChainAnchor {
       throw error;
     });
     return this.points;
-  }
-
-  private loadLedger(): Promise<LedgerSigner> {
-    this.ledger ??= this.load((offChain) =>
-      offChain.createLedgerSigner(this.signerConfig()),
-    ).catch((error: unknown) => {
-      this.ledger = undefined;
-      throw error;
-    });
-    return this.ledger;
   }
 
   private signerConfig() {

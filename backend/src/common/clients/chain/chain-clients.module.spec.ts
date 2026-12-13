@@ -57,9 +57,9 @@ describe('env for CHAIN_ANCHOR=cardano', () => {
       validateEnv({
         ...base,
         CHAIN_ANCHOR: 'cardano',
-        CHAIN_MODEL: 'checkpoints',
         ISSUER_MNEMONIC: 'words',
         DEMETER_API_KEY: 'key',
+        PLATFORM_OWNER_SALT: 'salt',
       }),
     ).not.toThrow();
   });

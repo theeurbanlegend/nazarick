@@ -3,8 +3,6 @@ import {
   BATCH,
   BLOCKCHAIN_PROVIDER_ADAPTERS,
   CHAIN_ANCHOR_ADAPTERS,
-  CHAIN_MODELS,
-  CHECKPOINT,
 } from '../common/constants';
 import { Network } from '../common/types/enums';
 
@@ -43,22 +41,11 @@ export const envSchema = z.object({
       BLOCKCHAIN_PROVIDER_ADAPTERS.DEMETER,
     ])
     .default(BLOCKCHAIN_PROVIDER_ADAPTERS.FAKE),
-  CHAIN_MODEL: blankAsDefault(
-    z
-      .enum([CHAIN_MODELS.TOKENS, CHAIN_MODELS.CHECKPOINTS])
-      .default(CHAIN_MODELS.TOKENS),
-  ),
   BATCH_MAX_ACTIONS: blankAsDefault(
     z.coerce.number().int().min(1).default(BATCH.MAX_ACTIONS),
   ),
   BATCH_MAX_AGE_MINUTES: blankAsDefault(
     z.coerce.number().int().min(1).default(BATCH.MAX_AGE_MINUTES),
-  ),
-  CHECKPOINT_WINDOW_MINUTES: blankAsDefault(
-    z.coerce.number().int().min(1).default(CHECKPOINT.WINDOW_MINUTES),
-  ),
-  EXPRESS_CHECKPOINTS_PER_MONTH: blankAsDefault(
-    z.coerce.number().int().min(0).default(CHECKPOINT.EXPRESS_PER_MONTH),
   ),
   FAKE_CHAIN_FAIL_RATE: z.coerce.number().min(0).max(1).default(0),
   FAKE_CHAIN_FOUND_AFTER_MS: z.coerce.number().int().min(0).optional(),
@@ -85,14 +72,11 @@ const refinedEnvSchema = envSchema.superRefine((env, ctx) => {
     });
   }
   if (env.CHAIN_ANCHOR === CHAIN_ANCHOR_ADAPTERS.CARDANO) {
-    const needed =
-      env.CHAIN_MODEL === CHAIN_MODELS.TOKENS
-        ? ([
-            'ISSUER_MNEMONIC',
-            'DEMETER_API_KEY',
-            'PLATFORM_OWNER_SALT',
-          ] as const)
-        : (['ISSUER_MNEMONIC', 'DEMETER_API_KEY'] as const);
+    const needed = [
+      'ISSUER_MNEMONIC',
+      'DEMETER_API_KEY',
+      'PLATFORM_OWNER_SALT',
+    ] as const;
     for (const key of needed) {
       if (!env[key]) {
         ctx.addIssue({

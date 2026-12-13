@@ -1,13 +1,6 @@
-import type { CheckpointHeader } from 'nazarick-off-chain/ledger';
 import type { BatchAction, BatchPlan } from 'nazarick-off-chain/points';
 
-export type { BatchAction, BatchPlan, CheckpointHeader };
-
-/** The header in the live state UTxO, and the transaction that put it there. */
-export interface ChainHead {
-  header: CheckpointHeader;
-  txHash: string;
-}
+export type { BatchAction, BatchPlan };
 
 export interface BuiltTx {
   txCbor: string;
@@ -45,14 +38,4 @@ export interface ChainAnchor {
     owner: string,
     campaignTag: string,
   ): Promise<PositionHolding | null>;
-
-  /** The header the state UTxO was initialised with; epoch 1 links to it. */
-  genesisHeader(): Promise<CheckpointHeader>;
-  /**
-   * The checkpoint the chain holds now. Null when there is no chain to read
-   * (the fake adapter), and the database's record is taken as it stands.
-   */
-  chainHead(): Promise<ChainHead | null>;
-  /** Spends the current state UTxO and locks `header` as the new state. Roots only. */
-  buildCheckpointTx(header: CheckpointHeader): Promise<BuiltTx>;
 }

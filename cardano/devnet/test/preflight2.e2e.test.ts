@@ -1,5 +1,5 @@
-// PRESERVED PREFLIGHT TEST (CIP-113 positions design, superseded 11 Dec 2026 by
-// cardano/spec/ledger-checkpoints.md). Kept as the record behind the measurements
+// PRESERVED PREFLIGHT TEST (CIP-113 positions design, the basis of
+// cardano/spec/loyalty-points.md). Kept as the record behind the measurements
 // in cardano/devnet/test/results/. Not run by `just test`.
 //
 // Dependencies: the contracts-library MeshJS e2e harness, which is not part of the

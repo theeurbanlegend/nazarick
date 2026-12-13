@@ -154,7 +154,7 @@ export class BatchAnchoringService extends LedgerAnchoring {
                 MIN(ct.created_at) AS oldest
          FROM chain_transactions ct
          JOIN loyalty_events e ON e.id = ct.loyalty_event_id
-         WHERE ct.status = $1 AND ct.batch_id IS NULL AND ct.checkpoint_id IS NULL
+         WHERE ct.status = $1 AND ct.batch_id IS NULL
            AND ct.error_code IS DISTINCT FROM $2
          GROUP BY e.membership_id
        ) q ON q.membership_id = m.id
