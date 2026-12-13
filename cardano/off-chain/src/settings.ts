@@ -1,10 +1,17 @@
 import {
+  type BuiltTx,
+  deserializeAddress,
   type IFetcher,
+  mConStr0,
   type NetworkInput,
+  networkConfig,
   resolveScriptHash,
+  toMeshUtxo,
+  TxBuilder,
   type TxWallet,
 } from "@meshsdk/core";
 import {
+  launchParts,
   SETTINGS_TOKEN_NAME,
   type SettingsParams,
   settingsScriptAddress,
@@ -18,9 +25,8 @@ import { type SettingsRef, type TxProvider } from "./chain.js";
 // (../on-chain/aiken.toml). Bump the two together.
 //
 // Derives a Settings instance (contracts-library, beta) from its deployment.
-// The checkpoint ledger's issuer Settings holds the issuer key hash; it is
-// launched by `launchIssuerSettings` in ./ledger-chain.ts. No Node-only
-// dependencies.
+// The issuer's Settings holds the issuer key hash; `launchIssuerSettings`
+// launches it. No Node-only dependencies.
 
 /**
  * The chain's "now": the latest block's time (POSIX ms). Validity ranges built
@@ -35,7 +41,7 @@ export async function chainTime(fetcher: IFetcher): Promise<number> {
 /**
  * Everything needed to re-derive a Settings instance: its one-shot seed UTxO,
  * the key that may propose and apply changes, and the apply delay. Recorded in
- * the ledger's deployment record (see `LedgerDeploymentRecord` in ./node.ts).
+ * the token's deployment record (see `TokenDeploymentRecord` in ./node.ts).
  */
 export type SettingsDeployment = {
   seedUtxo: { txHash: string; outputIndex: number };
@@ -59,13 +65,13 @@ export function settingsParams(deployment: SettingsDeployment): SettingsParams {
 
 /**
  * The parameterised settings script. The typed variant only accepts values
- * shaped `Constr(0, [_])`, which `IssuerSettings` is.
+ * shaped `Constr(0, [_])`, which `LoyaltySettings` is.
  */
 export function settingsScriptFor(deployment: SettingsDeployment) {
   return settingsTypedScript(settingsParams(deployment));
 }
 
-/** The settings NFT and address the checkpoint validator reads. */
+/** The settings NFT and address the points validators read. */
 export function settingsRefFor(
   deployment: SettingsDeployment,
   networkId: number,
@@ -93,3 +99,36 @@ export type SettingsInput = {
    */
   network: NetworkInput;
 };
+
+function paymentKeyHash(address: string): string {
+  const { pubKeyHash } = deserializeAddress(address);
+  if (!pubKeyHash) throw new Error("The wallet's change address has no payment key");
+  return pubKeyHash;
+}
+
+/**
+ * Launches a Settings instance whose `current` value is `Constr(0, [issuer])`,
+ * the wallet's key. Rotating the issuer later is a Settings propose and apply.
+ */
+export async function launchIssuerSettings(
+  input: SettingsInput & { applyDelay?: number },
+): Promise<{ built: BuiltTx; deployment: SettingsDeployment }> {
+  const builder = new TxBuilder({ network: input.network, provider: input.provider });
+  const { utxos, changeAddress } = await builder.readPayer(input.wallet);
+  const seed = utxos[0];
+  if (seed === undefined) throw new Error("No UTxOs found in wallet");
+  const authKeyHash = paymentKeyHash(changeAddress);
+  const deployment: SettingsDeployment = {
+    seedUtxo: { txHash: seed.txHash, outputIndex: seed.outputIndex },
+    authKeyHash,
+    applyDelay: input.applyDelay ?? 0,
+  };
+  const parts = launchParts({
+    script: settingsScriptFor(deployment),
+    seedUtxo: toMeshUtxo(seed),
+    datum: { current: mConStr0([authKeyHash]), next: null, nextApply: null },
+    applyAuth: { kind: "key", hash: authKeyHash },
+    networkId: networkConfig(input.network).networkId === 1 ? 1 : 0,
+  });
+  return { built: await builder.build(parts, { payer: input.wallet }), deployment };
+}

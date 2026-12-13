@@ -4,7 +4,7 @@ import { bundledBlueprint } from "./blueprint.generated.js";
 
 // Shared, framework-agnostic chain bindings: the bundled blueprint, the
 // provider shape the transaction builders take, and the Settings reference the
-// checkpoint validator reads. No Node-only dependencies (no `fs`), so a browser
+// points validators read. No Node-only dependencies (no `fs`), so a browser
 // frontend can import it as well as a backend. The blueprint is bundled in at
 // build time from ../blueprint/plutus.json (see scripts/bundle-blueprint.mjs).
 
@@ -32,7 +32,7 @@ export type SettingsRef = {
 };
 
 // Aiken prefixes validator titles with their module name, e.g.
-// "checkpoint.checkpoint.mint". We match on the "<validator>.<purpose>" suffix
+// "loyalty_points.minting_logic.withdraw". We match on the "<validator>.<purpose>" suffix
 // so the lookup is independent of the module (file) name.
 /** A transaction output, by the transaction that made it and its index. */
 export type OutRef = { txHash: string; outputIndex: number };
