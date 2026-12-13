@@ -186,3 +186,113 @@ export interface ListEventsParams {
   cursor?: string;
   limit?: number;
 }
+
+// ---------------------------------------------------------------------------
+// Customers, memberships, redemption and the points token.
+// Source: docs/api/openapi.yaml on origin/feat/backend (CIP-113 points token).
+
+/** Ledger decision (b): only confirmed points can be spent. total = spendable + pending. */
+export interface Balance {
+  total: number;
+  /** Earned points whose transaction isn't CONFIRMED yet (NOT_SUBMITTED or PENDING). */
+  pending: number;
+  /** Confirmed earned points minus all redemptions. */
+  spendable: number;
+}
+
+export interface Progress {
+  current: number;
+  threshold: number;
+  percent: number;
+  rewardsAvailable: number;
+}
+
+export interface Membership {
+  id: string;
+  campaignId: string;
+  customerId: string;
+  balance: Balance;
+  progress: Progress;
+  joinedAt: string;
+}
+
+export interface Customer {
+  id: string;
+  displayName: string;
+  /** Short code staff can type if the QR can't be scanned. */
+  customerCode: string;
+  /** String to render as the customer's QR code. */
+  qrPayload: string;
+  createdAt: string;
+}
+
+export interface CampaignRef {
+  id: string;
+  name: string;
+  status: CampaignStatus;
+  rewardThreshold: number;
+  rewardDescription: string;
+}
+
+/** GET /customers/lookup — only this merchant's campaigns. */
+export interface LookupResult {
+  customer: Customer;
+  memberships: { membership: Membership; campaign: CampaignRef }[];
+}
+
+export interface RedeemRequest {
+  membershipId: string;
+}
+
+export interface Redemption {
+  id: string;
+  membershipId: string;
+  campaignId: string;
+  eventId: string;
+  rewardDescriptionSnapshot: string;
+  redeemedBy: string;
+  redeemedAt: string;
+}
+
+export interface RedeemResponse {
+  event: LoyaltyEvent;
+  redemption: Redemption;
+  membership: Membership;
+}
+
+/** `details` of a 409 POINTS_CONFIRMING. */
+export interface PointsConfirmingDetails {
+  spendable: number;
+  pending: number;
+  required: number;
+  /** Estimate of when the batch carrying the pending points will have confirmed. */
+  retryAfterSeconds: number;
+}
+
+/**
+ * GET /customer/me/memberships/{membershipId}/holding ("Verify on Cardano").
+ * 404 while the membership has no confirmed position (its first batch hasn't confirmed).
+ */
+export interface TokenHolding {
+  membershipId: string;
+  network: Network;
+  /** Policy ID of the platform's CIP-113 points token (hex). */
+  policyId: string;
+  /** Asset name of this campaign's points (hex). */
+  assetName: string;
+  /** Points held in the membership's on-chain position. */
+  quantity: number;
+  /** Whether the position also holds the campaign's membership token. */
+  membershipToken: boolean;
+  /** Bech32 address of the membership's position (no personal data). */
+  positionAddress: string;
+  /** The position's current UTxO, as `txHash#index`. */
+  utxoRef: string;
+  explorerUrl: string;
+  /** Balance of the membership's CONFIRMED events in the ledger. */
+  confirmedBalance: number;
+  /** True when `quantity` equals `confirmedBalance`. */
+  matchesLedger: boolean;
+  /** When the position was read from the chain. */
+  asOf: string;
+}

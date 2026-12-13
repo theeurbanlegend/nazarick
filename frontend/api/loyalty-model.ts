@@ -1,5 +1,6 @@
-import type { Balance } from "./ledger";
-import type { BusinessCategory, LoyaltyEvent } from "./types";
+import type { BusinessCategory, LoyaltyEvent, Membership } from "./types";
+
+export type { Membership, Progress, RedeemRequest, RedeemResponse, Redemption } from "./types";
 
 /**
  * Frontend-only loyalty model used by the mock store (mock mode only).
@@ -89,24 +90,6 @@ export type NewCampaignInput = Pick<
   "name" | "description" | "category" | "terms" | "rules" | "reward" | "rewardThreshold"
 >;
 
-/** Contract `Progress`: spendable modulo threshold, or the threshold when a reward is available. */
-export interface Progress {
-  current: number;
-  threshold: number;
-  percent: number;
-  rewardsAvailable: number;
-}
-
-/** Contract `Membership`. */
-export interface Membership {
-  id: string;
-  campaignId: string;
-  customerId: string;
-  balance: Balance;
-  progress: Progress;
-  joinedAt: string;
-}
-
 /** Contract `EarnRequest`. Points are never sent: they come from the campaign rules. */
 export interface EarnRequest {
   membershipId: string;
@@ -114,32 +97,9 @@ export interface EarnRequest {
   purchaseReference?: string | null;
 }
 
-/** Contract `RedeemRequest`. */
-export interface RedeemRequest {
-  membershipId: string;
-}
-
 /** Contract `EarnResponse`. */
 export interface EarnResponse {
   event: LoyaltyEvent;
-  membership: Membership;
-}
-
-/** Contract `Redemption`. */
-export interface Redemption {
-  id: string;
-  membershipId: string;
-  campaignId: string;
-  eventId: string;
-  rewardDescriptionSnapshot: string;
-  redeemedBy: string;
-  redeemedAt: string;
-}
-
-/** Contract `RedeemResponse`. */
-export interface RedeemResponse {
-  event: LoyaltyEvent;
-  redemption: Redemption;
   membership: Membership;
 }
 

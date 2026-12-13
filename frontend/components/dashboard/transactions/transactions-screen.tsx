@@ -324,7 +324,7 @@ function TransactionSheet({ event, data, onClose }: { event: LoyaltyEvent | null
     ["Status", <ChainStatusBadge key="s" status={tx.status} />],
     ["Network", tx.network === "mainnet" ? "Cardano mainnet" : `Cardano ${tx.network} (test network)`],
     ["Submitted", tx.submittedAt ? formatDateTime(tx.submittedAt) : "Not yet (queued for the next batch)"],
-    ["Confirmed", tx.confirmedAt ? formatDateTime(tx.confirmedAt) : "Not yet"],
+    ["Confirmed", tx.confirmedAt ? formatDateTime(tx.confirmedAt) : tx.status === "PENDING" ? "Waiting for batch confirmation" : "Not yet"],
     ["Transaction hash", tx.txHash ? <span key="h" className="break-all font-mono text-xs">{tx.txHash}</span> : "No transaction hash yet"],
   ];
   if (tx.errorCode) chainRows.push(["Error", tx.errorCode]);

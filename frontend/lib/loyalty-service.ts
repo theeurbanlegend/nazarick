@@ -1,4 +1,3 @@
-import { balanceOf } from "@/api/ledger";
 import type {
   CampaignRecord,
   CustomerRecord,
@@ -7,15 +6,12 @@ import type {
   JoinRequest,
   LoyaltySnapshot,
   Membership,
-  RedeemRequest,
-  RedeemResponse,
 } from "@/api/loyalty-model";
 import { mockPublicBusiness } from "@/api/mock-api";
+import { lifecycleError, membershipFor } from "@/api/mock-loyalty";
 import {
   appendEvent,
   findCampaignPublic,
-  FLUSH_CONFIRM_MS,
-  flushMembership,
   idempotentReplay,
   insertCustomer,
   insertMembership,
@@ -26,7 +22,7 @@ import {
   uniqueCustomerCode,
 } from "@/api/mock-store";
 import { ApiError, type Business, type LoyaltyEvent } from "@/api/types";
-import { deriveCampaignViews, deriveCustomerViews, rewardProgress, type CustomerView } from "./loyalty-derive";
+import { deriveCampaignViews, deriveCustomerViews, type CustomerView } from "./loyalty-derive";
 import { deriveAnalytics, deriveRewards, type Analytics, type RewardView } from "./loyalty-reports";
 import { calculateEarn } from "./loyalty-rules";
 import { notFound, settle } from "./merchant-store";
@@ -49,31 +45,6 @@ interface MerchantContext {
 }
 
 const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-
-function membershipFor(snapshot: LoyaltySnapshot, membershipId: string, campaign: CampaignRecord, customerId: string): Membership {
-  const events = snapshot.events.filter((e) => e.membershipId === membershipId);
-  const balance = balanceOf(events);
-  const joined = snapshot.memberships.find((m) => m.id === membershipId)?.joinedAt;
-  return {
-    id: membershipId,
-    campaignId: campaign.id,
-    customerId,
-    balance,
-    progress: rewardProgress(balance.spendable, campaign.rewardThreshold),
-    joinedAt: joined ?? events.at(-1)?.createdAt ?? new Date().toISOString(),
-  };
-}
-
-function lifecycleError(campaign: CampaignRecord): ApiError | null {
-  if (campaign.lifecycle === "ACTIVE") return null;
-  return new ApiError(
-    "CAMPAIGN_PAUSED",
-    campaign.lifecycle === "COMPLETED"
-      ? `${campaign.name} has ended, so it can't take new points or redemptions.`
-      : `${campaign.name} is paused. Resume it on the Campaigns page first.`,
-    409,
-  );
-}
 
 function replay<T>(key: string, fingerprint: string): T | undefined {
   try {
@@ -209,92 +180,7 @@ export function earnPoints(merchant: MerchantContext, req: EarnRequest, idempote
   });
 }
 
-// ---------------------------------------------------------------------------
-// POST /loyalty/redeem (Idempotency-Key)
-
-export function redeemReward(
-  merchant: MerchantContext,
-  req: RedeemRequest,
-  idempotencyKey: string,
-): Promise<RedeemResponse> {
-  return settle(() => {
-    const fingerprint = JSON.stringify(["redeem", req]);
-    const replayed = replay<RedeemResponse>(idempotencyKey, fingerprint);
-    if (replayed) return replayed;
-
-    const now = Date.now();
-    const snapshot = loyaltySnapshot(merchant.businessId, now);
-    const found = resolveMembership(snapshot, req.membershipId);
-    if (!found) throw notFound("membership");
-    const { campaign, customer, events } = found;
-    const blocked = lifecycleError(campaign);
-    if (blocked) throw blocked;
-
-    const required = campaign.rewardThreshold;
-    const { spendable, pending } = balanceOf(events);
-    if (spendable < required) {
-      if (spendable + pending >= required) {
-        // Contract: send this customer's queued earns now and ask the client to retry.
-        flushMembership(req.membershipId, now);
-        const retryAfterSeconds = Math.ceil(FLUSH_CONFIRM_MS / 1000);
-        throw new ApiError(
-          "POINTS_CONFIRMING",
-          `Some of ${customer.name}'s points are still confirming on Cardano. This takes about ${retryAfterSeconds} seconds.`,
-          409,
-          { spendable, pending, required, retryAfterSeconds },
-        );
-      }
-      throw new ApiError(
-        "INSUFFICIENT_POINTS",
-        `${customer.name} needs ${required - Math.max(spendable, 0)} more points for ${campaign.reward.name}.`,
-        409,
-        { spendable, pending, required },
-      );
-    }
-
-    const at = new Date(now).toISOString();
-    const event: LoyaltyEvent = {
-      id: newId("evt"),
-      type: "REDEEM",
-      membershipId: req.membershipId,
-      campaignId: campaign.id,
-      businessId: merchant.businessId,
-      customerId: customer.id,
-      customerDisplayName: customer.name,
-      pointsDelta: -required,
-      purchaseReference: campaign.reward.name,
-      actorUserId: merchant.userId,
-      createdAt: at,
-      chainTx: {
-        status: "PENDING",
-        network: "preprod",
-        txHash: null,
-        explorerUrl: null,
-        submittedAt: at,
-        confirmedAt: null,
-        errorCode: null,
-      },
-    };
-    appendEvent(event);
-
-    const after = loyaltySnapshot(merchant.businessId, now);
-    const response: RedeemResponse = {
-      event: after.events.find((e) => e.id === event.id) ?? event,
-      redemption: {
-        id: newId("red"),
-        membershipId: req.membershipId,
-        campaignId: campaign.id,
-        eventId: event.id,
-        rewardDescriptionSnapshot: campaign.reward.name,
-        redeemedBy: merchant.userId,
-        redeemedAt: at,
-      },
-      membership: membershipFor(after, req.membershipId, campaign, customer.id),
-    };
-    rememberIdempotent(idempotencyKey, fingerprint, response);
-    return response;
-  });
-}
+// POST /loyalty/redeem and GET /customers/lookup go through the Api (useApi()).
 
 // ---------------------------------------------------------------------------
 // GET /loyalty/events (all pages), GET /loyalty/events/{eventId}

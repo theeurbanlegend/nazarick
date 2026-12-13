@@ -58,3 +58,17 @@ export function formatPhoneKe(e164: string): string {
   const m = /^\+254(\d{3})(\d{3})(\d{3})$/.exec(e164);
   return m ? `0${m[1]} ${m[2]} ${m[3]}` : e164;
 }
+
+/**
+ * A wait in plain words: "about 5 minutes" under an hour, else "about 3 hours".
+ * Used for POINTS_CONFIRMING estimates (`retryAfterSeconds`).
+ */
+export function formatWait(seconds: number): string {
+  const s = Math.max(0, seconds);
+  if (s < 3600) {
+    const minutes = Math.max(1, Math.round(s / 60));
+    return `about ${minutes} minute${minutes === 1 ? "" : "s"}`;
+  }
+  const hours = Math.max(1, Math.round(s / 3600));
+  return `about ${hours} hour${hours === 1 ? "" : "s"}`;
+}

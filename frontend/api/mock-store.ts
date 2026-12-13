@@ -8,7 +8,7 @@ import type {
   MembershipRecord,
   NewCampaignInput,
 } from "./loyalty-model";
-import { buildDemoSnapshot, DEMO_BUSINESS_ID } from "./mock-seed";
+import { buildDemoSnapshot, DEMO_BUSINESS_ID, seedExpectedConfirmAt } from "./mock-seed";
 import type { Campaign, ChainTx, LoyaltyEvent } from "./types";
 
 /**
@@ -34,11 +34,9 @@ interface StoredChanges {
   /** Customers who joined through /join. */
   customers: CustomerRecord[];
   memberships: MembershipRecord[];
-  /** membershipId → time a redemption asked for its queued earns to be sent on-chain now. */
-  flushes: Record<string, number>;
 }
 
-const EMPTY: StoredChanges = { version: 2, created: [], patches: {}, events: [], customers: [], memberships: [], flushes: {} };
+const EMPTY: StoredChanges = { version: 2, created: [], patches: {}, events: [], customers: [], memberships: [] };
 
 function readChanges(): StoredChanges {
   if (typeof window === "undefined") return EMPTY;
@@ -57,7 +55,6 @@ function readChanges(): StoredChanges {
       events: Array.isArray(parsed.events) ? parsed.events : [],
       customers: Array.isArray(parsed.customers) ? parsed.customers : [],
       memberships: Array.isArray(parsed.memberships) ? parsed.memberships : [],
-      flushes: parsed.flushes && typeof parsed.flushes === "object" ? parsed.flushes : {},
     };
   } catch {
     return EMPTY;
@@ -76,14 +73,15 @@ function applyPatch(record: CampaignRecord, changes: StoredChanges): CampaignRec
 
 // ---------------------------------------------------------------------------
 // Simulated chain lifecycle (mock mode only)
+//
+// Earns and redemptions are minted and burned in batches. A batch is sent when
+// enough actions are waiting or when the oldest has waited the maximum batch
+// age (24 h in production, 2 minutes in the demo). There is no express path:
+// nothing is sent early, not even for a redemption.
 
-/** Earns wait for the next batch, then confirm. */
-const EARN_QUEUED_MS = 20_000;
-const EARN_CONFIRMED_MS = 60_000;
-/** Redemptions are sent straight away. */
-const REDEEM_CONFIRMED_MS = 30_000;
-/** After a redemption flushes a membership's queued earns. */
-export const FLUSH_CONFIRM_MS = 15_000;
+/** Events made in the app: queued until their batch is sent, then confirming. */
+const QUEUED_MS = 20_000;
+const CONFIRMED_MS = 60_000;
 
 function chainAt(
   status: ChainTx["status"],
@@ -103,27 +101,15 @@ function chainAt(
 
 function simulatedChain(e: LoyaltyEvent, now: number): ChainTx {
   const at = Date.parse(e.createdAt);
-  if (e.type === "REDEEM") {
-    return now - at < REDEEM_CONFIRMED_MS
-      ? chainAt("PENDING", at, null)
-      : chainAt("CONFIRMED", at, at + REDEEM_CONFIRMED_MS);
-  }
-  if (now - at < EARN_QUEUED_MS) return chainAt("NOT_SUBMITTED", null, null);
-  if (now - at < EARN_CONFIRMED_MS) return chainAt("PENDING", at + EARN_QUEUED_MS, null);
-  return chainAt("CONFIRMED", at + EARN_QUEUED_MS, at + EARN_CONFIRMED_MS);
+  if (now - at < QUEUED_MS) return chainAt("NOT_SUBMITTED", null, null);
+  if (now - at < CONFIRMED_MS) return chainAt("PENDING", at + QUEUED_MS, null);
+  return chainAt("CONFIRMED", at + QUEUED_MS, at + CONFIRMED_MS);
 }
 
-/** A flushed membership's queued earns are sent at once and confirm shortly after. */
-function applyFlush(e: LoyaltyEvent, flushes: Record<string, number>, now: number): LoyaltyEvent {
-  const flushAt = flushes[e.membershipId];
-  if (flushAt === undefined || e.pointsDelta <= 0) return e;
-  if (e.chainTx.status === "CONFIRMED" || e.chainTx.status === "FAILED") return e;
-  if (Date.parse(e.createdAt) > flushAt) return e;
-  const chainTx =
-    now - flushAt < FLUSH_CONFIRM_MS
-      ? chainAt("PENDING", flushAt, null)
-      : chainAt("CONFIRMED", flushAt, flushAt + FLUSH_CONFIRM_MS);
-  return { ...e, chainTx };
+/** When an unconfirmed event's batch is expected to have confirmed (ms epoch). */
+export function expectedConfirmAt(e: LoyaltyEvent): number {
+  const at = Date.parse(e.createdAt);
+  return e.id.startsWith("evt_demo_") ? seedExpectedConfirmAt(at) : at + CONFIRMED_MS;
 }
 
 // ---------------------------------------------------------------------------
@@ -141,9 +127,7 @@ export function loyaltySnapshot(businessId: string, now: number): LoyaltySnapsho
   const stored = changes.events
     .filter((e) => e.businessId === businessId)
     .map((e) => ({ ...e, chainTx: simulatedChain(e, now) }));
-  const events = [...seed.events, ...stored]
-    .map((e) => applyFlush(e, changes.flushes, now))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const events = [...seed.events, ...stored].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const customers = [...seed.customers, ...changes.customers.filter((c) => c.businessId === businessId)];
   const memberships = changes.memberships.filter((m) => m.businessId === businessId);
   return { campaigns, customers, events, memberships };
@@ -174,6 +158,25 @@ export function findCampaignPublic(
     const snapshot = loyaltySnapshot(businessId, now);
     const campaign = snapshot.campaigns.find(matches);
     if (campaign) return { campaign, snapshot };
+  }
+  return null;
+}
+
+/** A customer found by the code on their card, in any business (mock customer token). */
+export function findCustomerByCode(
+  code: string,
+  now: number,
+): { customer: CustomerRecord; snapshot: LoyaltySnapshot } | null {
+  const key = code.trim().replace(/^jiranipoints:customer:/i, "").toUpperCase();
+  const businessIds = new Set([
+    DEMO_BUSINESS_ID,
+    ...readChanges().created.map((c) => c.businessId),
+    ...readChanges().customers.map((c) => c.businessId),
+  ]);
+  for (const businessId of businessIds) {
+    const snapshot = loyaltySnapshot(businessId, now);
+    const customer = snapshot.customers.find((c) => c.customerCode === key);
+    if (customer) return { customer, snapshot };
   }
   return null;
 }
@@ -227,13 +230,6 @@ export function insertCustomer(customer: CustomerRecord) {
 export function insertMembership(membership: MembershipRecord) {
   const changes = readChanges();
   writeChanges({ ...changes, memberships: [...changes.memberships, membership] });
-}
-
-/** A redemption needs these queued points now: send them on-chain (simulated). */
-export function flushMembership(membershipId: string, now: number) {
-  const changes = readChanges();
-  if (changes.flushes[membershipId] !== undefined && now - changes.flushes[membershipId] < FLUSH_CONFIRM_MS) return;
-  writeChanges({ ...changes, flushes: { ...changes.flushes, [membershipId]: now } });
 }
 
 /** Balance of one membership right now. */

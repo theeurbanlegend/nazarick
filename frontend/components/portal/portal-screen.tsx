@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Gift, Hourglass, RefreshCw, SearchX, ShieldCheck, Sparkles } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -12,7 +13,10 @@ import { ErrorState } from "@/components/ui/error-state";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { authErrorMessage } from "@/lib/auth-errors";
-import { STORAGE_KEYS } from "@/lib/constants";
+import { mockCustomerToken } from "@/api/mock-loyalty";
+import { ROUTES, STORAGE_KEYS } from "@/lib/constants";
+import { setCustomerToken } from "@/lib/customer-session";
+import { env } from "@/lib/env";
 import { formatNumber } from "@/lib/format";
 import { cardProgress } from "@/lib/loyalty-rules";
 import { fetchPortal, fetchPublicCampaign, type PortalData } from "@/lib/loyalty-service";
@@ -87,6 +91,8 @@ function Card({
   const readyCode = state.status === "ready" ? state.data.customer.customerCode : null;
   useEffect(() => {
     if (readyCode && window.localStorage.getItem(savedCodeKey(campaignId)) !== readyCode) onRemember(readyCode);
+    // Mock mode stands in for the X-Customer-Token the backend issues on join.
+    if (readyCode && env.apiMode === "mock") setCustomerToken(mockCustomerToken(readyCode));
   }, [readyCode, campaignId, onRemember]);
 
   if (state.status === "loading") return <PortalSkeleton />;
@@ -303,6 +309,12 @@ function LoyaltyCard({ data, onSwitch, onRefresh }: { data: PortalData; onSwitch
           <ShieldCheck className="size-4 text-teal-600" aria-hidden="true" />
           Your points are secured on Cardano. Your name and number stay private.
         </p>
+        <Link
+          href={`${ROUTES.verify(membership.id)}?campaign=${encodeURIComponent(campaign.id)}`}
+          className="font-medium text-teal-700 hover:underline"
+        >
+          Verify on Cardano
+        </Link>
         <button type="button" onClick={onSwitch} className="font-medium text-teal-700 hover:underline">
           Not {firstName}? Use a different card
         </button>

@@ -10,11 +10,13 @@ export function createHttpApi(baseUrl: string): Api {
   async function request<T>(
     method: "GET" | "POST" | "PUT",
     path: string,
-    options: { token?: string; body?: unknown } = {},
+    options: { token?: string; customerToken?: string; idempotencyKey?: string; body?: unknown } = {},
   ): Promise<T> {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (options.body !== undefined) headers["Content-Type"] = "application/json";
     if (options.token) headers.Authorization = `Bearer ${options.token}`;
+    if (options.customerToken) headers["X-Customer-Token"] = options.customerToken;
+    if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
 
     let response: Response;
     try {
@@ -36,7 +38,7 @@ export function createHttpApi(baseUrl: string): Api {
     if (!response.ok) {
       const err = (data as ErrorBody | null)?.error;
       throw new ApiError(
-        err?.code ?? "INTERNAL",
+        err?.code ?? (response.status === 404 ? "NOT_FOUND" : "INTERNAL"),
         err?.message ?? "Something went wrong on our side. Please try again.",
         response.status,
         err?.details,
@@ -56,6 +58,11 @@ export function createHttpApi(baseUrl: string): Api {
       request("GET", `/campaigns${query({ status })}`, { token }),
     listEvents: (token, params = {}) =>
       request("GET", `/loyalty/events${query({ ...params })}`, { token }),
+    lookupCustomer: (token, code) => request("GET", `/customers/lookup${query({ code })}`, { token }),
+    redeemReward: (token, body, idempotencyKey) =>
+      request("POST", "/loyalty/redeem", { token, body, idempotencyKey }),
+    getTokenHolding: (customerToken, membershipId) =>
+      request("GET", `/customer/me/memberships/${encodeURIComponent(membershipId)}/holding`, { customerToken }),
   };
 }
 

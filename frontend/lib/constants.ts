@@ -29,6 +29,8 @@ export const ROUTES = {
   /** Customer-facing loyalty card (public). */
   portal: (campaignId: string, customerCode?: string) =>
     `/rewards/${encodeURIComponent(campaignId)}${customerCode ? `?code=${encodeURIComponent(customerCode)}` : ""}`,
+  /** Customer-facing "Verify on Cardano" for one membership. */
+  verify: (membershipId: string) => `/me/verify/${encodeURIComponent(membershipId)}`,
   join: (joinCode: string) => `/join/${encodeURIComponent(joinCode)}`,
   transactions: "/dashboard/transactions",
   rewards: "/dashboard/rewards",
@@ -67,6 +69,7 @@ export const STORAGE_KEYS = {
   mockIdempotency: "jp.mock.idempotency",
   prefs: "jp.prefs",
   portalCode: "jp.portal.code",
+  customerToken: "jp.customer.token",
   readNotifications: "jp.notifications.read",
 } as const;
 

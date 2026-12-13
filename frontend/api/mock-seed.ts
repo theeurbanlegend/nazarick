@@ -8,6 +8,9 @@ import type { ChainTx, LoyaltyEvent } from "./types";
  * looks current. Chain statuses follow event age, but `txHash` and
  * `explorerUrl` are always null: no transaction hash is ever invented.
  *
+ * Chain statuses follow the production batch window: an event waits up to
+ * 24 h for its batch (see SEED_SUBMIT_AFTER_MS), then confirms minutes later.
+ *
  * Three campaigns:
  * - The Loyalty Club (active): every customer is a member. The five scripted
  *   customers only take part in this one, so their balances are exact.
@@ -99,26 +102,24 @@ function atOpeningHours(now: number, daysAgo: number, rand: () => number): numbe
   return t;
 }
 
+/** Seeded events wait for a batch sent within the 24 h maximum batch age. */
+const SEED_SUBMIT_AFTER_MS = 20 * HOUR_MS;
+const SEED_CONFIRM_AFTER_MS = SEED_SUBMIT_AFTER_MS + 6 * 60_000;
+
+/** When a seeded event's batch confirms (ms epoch). */
+export function seedExpectedConfirmAt(createdAt: number): number {
+  return createdAt + SEED_CONFIRM_AFTER_MS;
+}
+
 function chainFor(createdAt: number, now: number): ChainTx {
   const age = now - createdAt;
   const base = { network: "preprod" as const, txHash: null, explorerUrl: null, errorCode: null };
-  if (age > 2 * DAY_MS) {
-    return {
-      ...base,
-      status: "CONFIRMED",
-      submittedAt: new Date(createdAt + 2 * HOUR_MS).toISOString(),
-      confirmedAt: new Date(createdAt + 2 * HOUR_MS + 6 * 60_000).toISOString(),
-    };
+  if (age < SEED_SUBMIT_AFTER_MS) {
+    return { ...base, status: "NOT_SUBMITTED", submittedAt: null, confirmedAt: null };
   }
-  if (age > 6 * HOUR_MS) {
-    return {
-      ...base,
-      status: "PENDING",
-      submittedAt: new Date(createdAt + 4 * HOUR_MS).toISOString(),
-      confirmedAt: null,
-    };
-  }
-  return { ...base, status: "NOT_SUBMITTED", submittedAt: null, confirmedAt: null };
+  const submittedAt = new Date(createdAt + SEED_SUBMIT_AFTER_MS).toISOString();
+  if (age < SEED_CONFIRM_AFTER_MS) return { ...base, status: "PENDING", submittedAt, confirmedAt: null };
+  return { ...base, status: "CONFIRMED", submittedAt, confirmedAt: new Date(seedExpectedConfirmAt(createdAt)).toISOString() };
 }
 
 /** Recent days are busier (the programme is growing) and weekends busiest. */
@@ -394,9 +395,55 @@ export function buildDemoSnapshot(nowInput: number): LoyaltySnapshot {
     };
   }
 
-  // A redemption sends the customer's queued earns on-chain straight away and
-  // waits for them to confirm (ledger decision b), so every earn before a
-  // redemption in the same membership is already confirmed.
+  // Customers for the Cardano scenarios (appended, so earlier ids and codes don't move).
+  {
+    // Sharon Atieno: a visit whose batch confirmed moments ago. The ledger has it
+    // as CONFIRMED, but the chain read hasn't caught up yet ("Updating").
+    const sharon = SCRIPTED.findIndex((c) => c.name === "Sharon Atieno");
+    push(DEMO_CAMPAIGN_ID, sharon, SCRIPTED[sharon].name, "EARN", POINTS_PER_VISIT, now - 25 * 60_000);
+    const recent = events.at(-1)!;
+    recent.chainTx = {
+      ...recent.chainTx,
+      status: "CONFIRMED",
+      submittedAt: new Date(now - 4 * 60_000).toISOString(),
+      confirmedAt: new Date(now - 30_000).toISOString(),
+    };
+
+    // Wanjiru Kariuki: 90 confirmed points plus a visit this morning still queued
+    // for tonight's batch. Redeeming returns POINTS_CONFIRMING with a wait of hours.
+    let index = SCRIPTED.length + OTHER_CUSTOMERS.length;
+    const wanjiru = "Wanjiru Kariuki";
+    customers.push({
+      id: `cus_demo_${index}`,
+      businessId: DEMO_BUSINESS_ID,
+      name: wanjiru,
+      phone: phoneFor(index),
+      email: null,
+      customerCode: customerCodeFor(wanjiru, index),
+    });
+    for (const d of [27, 24, 21, 17, 14, 11, 8, 5, 3]) {
+      push(DEMO_CAMPAIGN_ID, index, wanjiru, "EARN", POINTS_PER_VISIT, now - d * DAY_MS - 2 * HOUR_MS);
+    }
+    push(DEMO_CAMPAIGN_ID, index, wanjiru, "EARN", POINTS_PER_VISIT, now - 2 * HOUR_MS);
+
+    // Amina Hassan: joined today; her first visit is waiting for its batch, so
+    // she has no points on Cardano yet (holding 404).
+    index += 1;
+    const amina = "Amina Hassan";
+    customers.push({
+      id: `cus_demo_${index}`,
+      businessId: DEMO_BUSINESS_ID,
+      name: amina,
+      phone: phoneFor(index),
+      email: emailFor(amina),
+      customerCode: customerCodeFor(amina, index),
+    });
+    push(DEMO_CAMPAIGN_ID, index, amina, "EARN", POINTS_PER_VISIT, now - 40 * 60_000);
+  }
+
+  // A reward is redeemed only once the points it spends have confirmed (ledger
+  // decision b), so every earn before a redemption in the same membership is
+  // already confirmed in this history.
   const lastRedeemAt = new Map<string, number>();
   for (const e of events) {
     if (e.type !== "REDEEM") continue;

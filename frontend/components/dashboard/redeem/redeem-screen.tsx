@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Gift, Hourglass, PauseCircle, ReceiptText, TicketCheck } from "lucide-react";
 import { toast } from "sonner";
-import type { RedeemResponse } from "@/api/loyalty-model";
-import { ApiError } from "@/api/types";
+import type { RedeemResponse } from "@/api/types";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,16 +16,16 @@ import { ErrorState } from "@/components/ui/error-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { Skeleton } from "@/components/ui/skeleton";
-import { authErrorMessage } from "@/lib/auth-errors";
 import { ROUTES } from "@/lib/constants";
-import { formatNumber } from "@/lib/format";
+import { formatNumber, formatWait } from "@/lib/format";
 import type { CustomerView, MembershipView } from "@/lib/loyalty-derive";
-import { fetchCounterCustomer, redeemReward } from "@/lib/loyalty-service";
-import { newIdempotencyKey, useMerchant } from "@/lib/use-merchant";
+import { fetchCounterCustomer } from "@/lib/loyalty-service";
+import { useMerchant } from "@/lib/use-merchant";
 import { useResource } from "@/lib/use-resource";
 import { CounterCustomerCard } from "../counter/counter-customer-card";
 import { CustomerPicker } from "../counter/customer-picker";
 import { useCustomerParam } from "../counter/use-customer-param";
+import { useRedeemFlow } from "./use-redeem-flow";
 
 type RewardState = "READY" | "CONFIRMING" | "SHORT" | "PAUSED" | "ENDED";
 
@@ -192,7 +191,7 @@ function RewardOption({ m, onRedeem }: { m: MembershipView; onRedeem: () => void
         <p className="text-[13px] text-ink-soft">
           {state === "READY" && `${formatNumber(m.spendable - threshold)} points left after redeeming.`}
           {state === "CONFIRMING" &&
-            `${formatNumber(m.spendable)} points can be spent now. The rest are confirming on Cardano; redeeming sends them straight away.`}
+            `${formatNumber(m.spendable)} points can be spent now. The rest are being recorded on Cardano in the next batch.`}
           {state === "SHORT" && `Needs ${formatNumber(threshold - m.balance)} more points.`}
           {state === "PAUSED" && "Resume the campaign to redeem rewards."}
           {state === "ENDED" && "This campaign has ended, so its rewards can't be redeemed."}
@@ -212,11 +211,6 @@ function RewardOption({ m, onRedeem }: { m: MembershipView; onRedeem: () => void
   );
 }
 
-interface Confirming {
-  retryAt: number;
-  pending: number;
-}
-
 function RedeemDialog({
   customer,
   membership,
@@ -228,76 +222,39 @@ function RedeemDialog({
   onClose: () => void;
   onDone: (response: RedeemResponse) => void;
 }) {
-  const merchant = useMerchant();
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<Confirming | null>(null);
-  const [secondsLeft, setSecondsLeft] = useState(0);
-  // Same key for every click until the request succeeds or is refused, so a
-  // double tap or a resend after a dropped connection redeems only once.
-  const keyRef = useRef<string | null>(null);
-  const doneRef = useRef(false);
+  const target = useMemo(
+    () =>
+      membership
+        ? {
+            membershipId: membership.membershipId,
+            customerCode: customer.customer.customerCode,
+            rewardThreshold: membership.campaign.rewardThreshold,
+          }
+        : null,
+    [membership, customer.customer.customerCode],
+  );
+  const { state, redeem, reset } = useRedeemFlow(target, (response) => {
+    if (!membership) return;
+    toast.success(`${membership.campaign.reward.name} redeemed`, {
+      description: `${formatNumber(-response.event.pointsDelta)} points deducted from ${customer.customer.name}.`,
+    });
+    onDone(response);
+  });
 
-  const reset = useCallback(() => {
-    keyRef.current = null;
-    doneRef.current = false;
-    setSubmitting(false);
-    setError(null);
-    setConfirming(null);
-  }, []);
+  const submitting = state.status === "submitting";
+  const recording = state.status === "recording";
 
+  // Closing stops any polling; a request already sent can't be taken back, so
+  // the dialog stays open while one is in flight.
   const close = () => {
     if (submitting) return;
     reset();
     onClose();
   };
 
-  const submit = useCallback(async () => {
-    if (!merchant || !membership || doneRef.current) return;
-    keyRef.current ??= newIdempotencyKey();
-    setSubmitting(true);
-    setError(null);
-    try {
-      const response = await redeemReward(merchant, { membershipId: membership.membershipId }, keyRef.current);
-      doneRef.current = true;
-      toast.success(`${membership.campaign.reward.name} redeemed`, {
-        description: `${formatNumber(-response.event.pointsDelta)} points deducted from ${customer.customer.name}.`,
-      });
-      setConfirming(null);
-      onDone(response);
-    } catch (e) {
-      setSubmitting(false);
-      if (e instanceof ApiError && e.status >= 400 && e.status < 500) keyRef.current = null;
-      if (e instanceof ApiError && e.code === "POINTS_CONFIRMING") {
-        const wait = Number(e.details?.retryAfterSeconds ?? 15);
-        setConfirming({ retryAt: Date.now() + wait * 1000, pending: Number(e.details?.pending ?? 0) });
-        setSecondsLeft(wait);
-        return;
-      }
-      setConfirming(null);
-      setError(authErrorMessage(e));
-    }
-  }, [merchant, membership, customer.customer.name, onDone]);
-
-  // POINTS_CONFIRMING: count down, then try again with a new key (contract).
-  useEffect(() => {
-    if (!confirming) return;
-    const timer = setInterval(() => {
-      const left = Math.max(0, Math.ceil((confirming.retryAt - Date.now()) / 1000));
-      setSecondsLeft(left);
-      if (left === 0) {
-        clearInterval(timer);
-        setConfirming(null);
-        void submit();
-      }
-    }, 500);
-    return () => clearInterval(timer);
-  }, [confirming, submit]);
-
   if (!membership) return null;
   const { campaign } = membership;
   const after = membership.balance - campaign.rewardThreshold;
-  const busy = submitting || confirming !== null;
 
   return (
     <Dialog
@@ -309,18 +266,20 @@ function RedeemDialog({
       footer={
         <>
           <Button variant="secondary" onClick={close} disabled={submitting}>
-            Cancel
+            {state.status === "waitLater" ? "Close" : "Cancel"}
           </Button>
-          <Button
-            data-autofocus
-            variant="primary"
-            onClick={() => void submit()}
-            loading={busy}
-            loadingText={confirming ? `Waiting for Cardano… ${secondsLeft}s` : "Redeeming…"}
-          >
-            <TicketCheck aria-hidden="true" />
-            Confirm redemption
-          </Button>
+          {state.status === "waitLater" ? null : (
+            <Button
+              data-autofocus
+              variant="primary"
+              onClick={redeem}
+              loading={submitting || recording}
+              loadingText={recording ? "Recording on Cardano…" : "Redeeming…"}
+            >
+              <TicketCheck aria-hidden="true" />
+              {state.status === "timedOut" || state.status === "error" ? "Try again" : "Confirm redemption"}
+            </Button>
+          )}
         </>
       }
     >
@@ -346,17 +305,32 @@ function RedeemDialog({
           </dd>
         </div>
       </dl>
-      {confirming ? (
-        <Alert tone="warning" title="Points still confirming" className="mt-3">
-          {formatNumber(confirming.pending)} of {customer.customer.name}&apos;s points are being confirmed on Cardano now. We&apos;ll
-          try again automatically in {secondsLeft} seconds.
-        </Alert>
-      ) : null}
-      {error ? (
-        <Alert tone="danger" title="The reward wasn't redeemed" className="mt-3">
-          {error}
-        </Alert>
-      ) : null}
+      <div aria-live="polite">
+        {recording ? (
+          <Alert tone="warning" title="Recording on Cardano…" className="mt-3">
+            {formatNumber(state.pending)} of {customer.customer.name}&apos;s points are in a batch that&apos;s being recorded on
+            Cardano. The reward is redeemed automatically as soon as they&apos;re confirmed. Keep this open.
+          </Alert>
+        ) : null}
+        {state.status === "timedOut" ? (
+          <Alert tone="warning" title="Still recording, try again shortly" className="mt-3">
+            {customer.customer.name}&apos;s points haven&apos;t been confirmed on Cardano yet. Nothing was deducted.
+          </Alert>
+        ) : null}
+        {state.status === "waitLater" ? (
+          <Alert tone="info" title="Points still on their way" className="mt-3">
+            {state.seconds === null
+              ? "These points are still being recorded on Cardano; redeem on the next visit."
+              : `These points will be on Cardano in ${formatWait(state.seconds)}; redeem on the next visit.`}{" "}
+            Nothing was deducted.
+          </Alert>
+        ) : null}
+        {state.status === "error" ? (
+          <Alert tone="danger" title="The reward wasn't redeemed" className="mt-3">
+            {state.message}
+          </Alert>
+        ) : null}
+      </div>
     </Dialog>
   );
 }
@@ -396,7 +370,7 @@ function RedeemSuccess({ success, onAnother }: { success: Success; onAnother: ()
           <ChainStatusBadge status={event.chainTx.status} />
         </div>
         <p className="mt-2 text-[13px] text-muted">
-          Redemptions are sent straight away and never reversed. Demo mode: the Cardano record is simulated.
+          Reward redeemed · recorded on Cardano in the next batch. Redemptions are never reversed.
         </p>
       </div>
 

@@ -427,9 +427,9 @@ function EarnSuccess({ success, onAnother }: { success: Success; onAnother: () =
         </div>
         <p className="mt-2 text-[13px] text-muted">
           {balance.pending > 0
-            ? `${formatNumber(balance.pending)} points are confirming and can be spent once confirmed. `
+            ? `${formatNumber(balance.pending)} points can be spent once they're confirmed. `
             : ""}
-          Demo mode: the Cardano record is simulated, and no transaction hash is shown until a real one exists.
+          These points will be recorded on Cardano in the next batch. No transaction hash is shown until the batch is sent.
         </p>
       </div>
 

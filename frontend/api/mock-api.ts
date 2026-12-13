@@ -1,6 +1,7 @@
 import { issuedPoints, redeemedPoints } from "./ledger";
 import { DEMO_ACCOUNT, MOCK_LATENCY_MS, STORAGE_KEYS } from "@/lib/constants";
 import type { Api } from "./api";
+import { mockLookupCustomer, mockRedeemReward, mockTokenHolding } from "./mock-loyalty";
 import { loyaltySnapshot, memberCounts, toWireCampaign } from "./mock-store";
 import {
   ApiError,
@@ -159,6 +160,17 @@ function overviewFrom(campaigns: Campaign[], events: LoyaltyEvent[]): MerchantOv
   };
 }
 
+/** Runs a mock handler after the usual latency, turning its throw into a rejection. */
+function settleMock<T>(produce: () => T): Promise<T> {
+  const failure = simulatedFailure();
+  if (failure) return fail(failure);
+  try {
+    return delay(produce());
+  } catch (error) {
+    return fail(error instanceof ApiError ? error : new ApiError("INTERNAL", "Something went wrong on our side. Please try again.", 500));
+  }
+}
+
 const unauthenticated = () =>
   new ApiError("UNAUTHENTICATED", "Your session has ended. Please log in again.", 401);
 
@@ -257,6 +269,24 @@ export function createMockApi(): Api {
       const items = events.slice(start, start + limit);
       const next = start + limit < events.length ? String(start + limit) : null;
       return delay({ items, nextCursor: next });
+    },
+
+    async lookupCustomer(token, code) {
+      const account = accountForToken(load(), token);
+      if (!account?.business) return fail(unauthenticated());
+      const merchant = { businessId: account.business.id, userId: account.user.id };
+      return settleMock(() => mockLookupCustomer(merchant, code, Date.now()));
+    },
+
+    async redeemReward(token, body, idempotencyKey) {
+      const account = accountForToken(load(), token);
+      if (!account?.business) return fail(unauthenticated());
+      const merchant = { businessId: account.business.id, userId: account.user.id };
+      return settleMock(() => mockRedeemReward(merchant, body, idempotencyKey, Date.now()));
+    },
+
+    async getTokenHolding(customerToken, membershipId) {
+      return settleMock(() => mockTokenHolding(customerToken, membershipId, Date.now()));
     },
   };
 }

@@ -1,4 +1,6 @@
-import type { LoyaltyEvent } from "./types";
+import type { Balance, LoyaltyEvent } from "./types";
+
+export type { Balance } from "./types";
 
 /**
  * Ledger rules shared by every figure in the app (mock store, Overview,
@@ -21,15 +23,6 @@ export const redeemedPoints = (e: LoyaltyEvent) => (e.type === "REDEEM" ? -e.poi
 export const isVisit = (e: LoyaltyEvent) => e.type === "EARN" && !isFailedEarn(e);
 
 export const isRedemption = (e: LoyaltyEvent) => e.type === "REDEEM";
-
-export interface Balance {
-  /** spendable + pending */
-  total: number;
-  /** Earned points whose transaction isn't CONFIRMED yet. */
-  pending: number;
-  /** Confirmed earned points minus all redemptions. */
-  spendable: number;
-}
 
 export function balanceOf(events: LoyaltyEvent[]): Balance {
   let confirmed = 0;
