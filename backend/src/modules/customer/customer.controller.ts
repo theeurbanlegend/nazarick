@@ -4,7 +4,6 @@ import {
   CustomerAuth,
 } from '../../common/decorators/auth.decorators';
 import {
-  BalanceProof,
   CustomerLoyalty,
   TokenHolding,
 } from '../../common/presenters/api-types';
@@ -29,13 +28,5 @@ export class CustomerController {
     @Param('membershipId') membershipId: string,
   ): Promise<TokenHolding> {
     return this.customers.tokenHolding(customer.customerId, membershipId);
-  }
-
-  @Get('me/memberships/:membershipId/proof')
-  getBalanceProof(
-    @CurrentCustomer() customer: CustomerPrincipal,
-    @Param('membershipId') membershipId: string,
-  ): Promise<BalanceProof> {
-    return this.customers.balanceProof(customer.customerId, membershipId);
   }
 }

@@ -28,6 +28,7 @@ import {
   lookup,
   redeem,
   registerMerchant,
+  seedAndLoginAdmin,
 } from './support/fixtures';
 import { expectResponseToMatchContract } from './support/openapi-validator';
 
@@ -356,6 +357,41 @@ describe('Token batches', () => {
         quantity: 1,
         matchesLedger: true,
       });
+    });
+
+    it('shows requeued earns as failures to admins and merchants until they confirm', async () => {
+      const admin = await seedAndLoginAdmin(ctx.http);
+      await job().runOnce();
+      const id = await earnOnce();
+      jest
+        .spyOn(provider, 'submitTx')
+        .mockRejectedValueOnce(new TxRejectedError('refused'));
+      await sendDue();
+
+      const failures = await ctx.http
+        .get(`${API}/admin/chain-failures`)
+        .set(bearer(admin));
+      expectResponseToMatchContract(failures, 'GET', '/admin/chain-failures');
+      expect(failures.body.items.map((e: { id: string }) => e.id)).toEqual([
+        id,
+      ]);
+
+      const overview = await ctx.http
+        .get(`${API}/merchant/overview`)
+        .set(bearer(merchant.token));
+      expectResponseToMatchContract(overview, 'GET', '/merchant/overview');
+      expect(overview.body.chain).toEqual({
+        pending: 0,
+        failed: 1,
+        confirmed: 0,
+      });
+
+      await job().runOnce();
+      await job().runOnce();
+      const after = await ctx.http
+        .get(`${API}/admin/chain-failures`)
+        .set(bearer(admin));
+      expect(after.body.items).toEqual([]);
     });
 
     it('submits the same transaction again when the provider was down', async () => {

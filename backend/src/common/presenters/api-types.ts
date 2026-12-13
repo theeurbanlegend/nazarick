@@ -208,15 +208,6 @@ export interface Health {
   version: string;
 }
 
-export interface Checkpoint {
-  epoch: number;
-  txHash: string;
-  explorerUrl: string | null;
-  stateRoot: string;
-  eventsRoot: string;
-  confirmedAt: string;
-}
-
 export interface TokenHolding {
   membershipId: string;
   network: string;
@@ -230,13 +221,4 @@ export interface TokenHolding {
   confirmedBalance: number;
   matchesLedger: boolean;
   asOf: string;
-}
-
-export interface BalanceProof {
-  membershipId: string;
-  checkpoint: Checkpoint;
-  shopRoot: string;
-  shop: { key: string; proof: object[] };
-  membership: { key: string; value: { balance: number }; proof: object[] };
-  verified: boolean;
 }

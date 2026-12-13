@@ -5,7 +5,7 @@ import {
   QR_PAYLOAD_PREFIX,
 } from '../src/common/constants';
 import { API, createTestApp } from './support/app';
-import { batchAndConfirm } from './support/checkpoints';
+import { batchAndConfirm } from './support/batches';
 import { resetDatabase } from './support/db';
 import {
   bearer,
@@ -245,7 +245,7 @@ describe('Counter operations', () => {
       expect(res.body.error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
     });
 
-    it('queues the event for the next checkpoint with the points pending', async () => {
+    it('queues the event for the next batch with the points pending', async () => {
       const res = await earn(ctx.http, merchant.token, member.membership.id);
       expect(res.status).toBe(201);
       const { chainTx } = res.body.event;

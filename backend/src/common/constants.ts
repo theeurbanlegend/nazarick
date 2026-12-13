@@ -80,11 +80,6 @@ export const BLOCKCHAIN_PROVIDER_ADAPTERS = {
   DEMETER: 'demeter',
 } as const;
 
-export const CHAIN_MODELS = {
-  TOKENS: 'tokens',
-  CHECKPOINTS: 'checkpoints',
-} as const;
-
 export const CHAIN = {
   CONFIRMATION_DEPTH: 1,
   JOB_INTERVAL_MS: 5_000,
@@ -95,15 +90,6 @@ export const CHAIN = {
   RETRY_BACKOFF_MS: 10_000,
   PROVIDER_HTTP_TIMEOUT_MS: 8_000,
   PROVIDER_TIP_CACHE_MS: 5_000,
-} as const;
-
-export const CHECKPOINT = {
-  WINDOW_MINUTES: 60,
-  EXPRESS_PER_MONTH: 10,
-  // What a client is told to wait when its points ride a checkpoint already
-  // on its way: about one submission plus confirmation on preprod.
-  EXPRESS_RETRY_AFTER_SECONDS: 60,
-  MINUTE_MS: 60_000,
 } as const;
 
 export const BATCH = {

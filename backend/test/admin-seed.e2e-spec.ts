@@ -4,7 +4,7 @@ import {
   PAGINATION,
 } from '../src/common/constants';
 import { API, createTestApp } from './support/app';
-import { batchAndConfirm } from './support/checkpoints';
+import { batchAndConfirm } from './support/batches';
 import { resetDatabase } from './support/db';
 import {
   bearer,

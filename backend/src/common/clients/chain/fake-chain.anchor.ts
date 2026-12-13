@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import { encodeHeaderDatum, genesisHeader } from 'nazarick-off-chain/ledger';
 import { keyOf, planBatch } from 'nazarick-off-chain/points';
 import { FAKE_CHAIN } from '../../constants';
 import {
@@ -7,20 +6,14 @@ import {
   BuiltBatch,
   BuiltTx,
   ChainAnchor,
-  ChainHead,
-  CheckpointHeader,
   PositionHolding,
 } from './chain-anchor.interface';
 import { FakeChainState, sharedFakeChainState } from './fake-chain.state';
 
-/**
- * Stands in for a transaction: a random hash, the checkpoint's header datum,
- * and the positions a batch leaves behind.
- */
+/** Stands in for a transaction: a random hash and the positions a batch leaves behind. */
 export interface FakeTx {
   txHash: string;
-  datums: string[];
-  positions?: { key: string; points: string }[];
+  positions: { key: string; points: string }[];
 }
 
 export class FakeChainAnchor implements ChainAnchor {
@@ -44,7 +37,6 @@ export class FakeChainAnchor implements ChainAnchor {
       return Promise.resolve({ tx: null, plan });
     }
     const built = this.build({
-      datums: [],
       positions: [
         ...plan.joins.map((j) => ({ key: keyOf(j), points: `${j.points}` })),
         ...plan.changes.map((c) => ({
@@ -68,20 +60,6 @@ export class FakeChainAnchor implements ChainAnchor {
       held
         ? { ...held, address: `${FAKE_CHAIN.ADDRESS_PREFIX}${owner}` }
         : null,
-    );
-  }
-
-  genesisHeader(): Promise<CheckpointHeader> {
-    return Promise.resolve(genesisHeader(0));
-  }
-
-  chainHead(): Promise<ChainHead | null> {
-    return Promise.resolve(this.state.head);
-  }
-
-  buildCheckpointTx(header: CheckpointHeader): Promise<BuiltTx> {
-    return Promise.resolve(
-      this.build({ datums: [encodeHeaderDatum(header).toString('hex')] }),
     );
   }
 

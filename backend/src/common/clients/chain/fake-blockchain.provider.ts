@@ -1,4 +1,3 @@
-import { decodeHeaderDatum } from 'nazarick-off-chain/ledger';
 import {
   BlockchainProvider,
   TxRejectedError,
@@ -30,21 +29,17 @@ export class FakeBlockchainProvider implements BlockchainProvider {
     if (this.random() < this.options.failRate) {
       return Promise.reject(new TxRejectedError('Simulated chain rejection'));
     }
-    const { txHash, datums, positions } = JSON.parse(
+    const { txHash, positions } = JSON.parse(
       Buffer.from(txCbor, 'hex').toString('utf8'),
     ) as FakeTx;
     this.state.submittedAt.set(txHash, this.now());
-    this.state.datums.set(txHash, datums);
-    positions?.forEach(({ key, points }, outputIndex) =>
+    positions.forEach(({ key, points }, outputIndex) =>
       this.state.positions.set(key, {
         points: BigInt(points),
         txHash,
         outputIndex,
       }),
     );
-    // Once a test gives the fake a chain head, every submission moves it on.
-    const header = datums.length ? decodeHeaderDatum(datums[0]) : null;
-    if (this.state.head && header) this.state.head = { header, txHash };
     return Promise.resolve({ txHash });
   }
 
@@ -71,11 +66,6 @@ export class FakeBlockchainProvider implements BlockchainProvider {
       confirmations:
         1 + Math.floor((elapsed - this.options.foundAfterMs) / step),
     });
-  }
-
-  // Only transactions submitted in this process have datums to read back.
-  getInlineDatums(txHash: string): Promise<string[] | null> {
-    return Promise.resolve(this.state.datums.get(txHash) ?? null);
   }
 
   isAvailable(): Promise<boolean> {
