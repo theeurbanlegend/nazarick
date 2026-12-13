@@ -1,12 +1,11 @@
 # On-chain component (Aiken + contracts-library, beta)
 # Part of nazarick
 #
-# The Settings validator the gift card reads is not built here: it ships
-# precompiled in @contracts-library/meshjs. Deploy and update it from the
-# off-chain component (from the project root):
-#   just -f off-chain/Justfile settings-init
-#   just -f off-chain/Justfile pause
-#   just -f off-chain/Justfile unpause
+# The Settings validator the checkpoint validator reads is not built here: it
+# ships precompiled in @contracts-library/meshjs. The off-chain component
+# launches the issuer's Settings as part of deploying the ledger (from the
+# cardano directory):
+#   just -f off-chain/Justfile ledger-deploy
 
 build:
     @aiken build

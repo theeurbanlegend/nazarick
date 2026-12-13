@@ -1,0 +1,85 @@
+{
+  "network": "preprod",
+  "settings": {
+    "seedUtxo": {
+      "txHash": "b76922b7068865edf02fcb05535b52014504a6ece5a24e2c8d2f7ec9faf49a7a",
+      "outputIndex": 0
+    },
+    "authKeyHash": "d691928e0b163f3f0a67d1a01a6bc90e3bc86db4b6f3b37022320fd1",
+    "applyDelay": 0
+  },
+  "core": {
+    "config": {
+      "networkId": 0,
+      "maxInlineDatumBytes": 1024,
+      "alwaysFailNonce": "abababababababababababababababababababababababababababababababab",
+      "protocolParamsRef": {
+        "txHash": "2f4858a9ecc263faf228aaee3076571a123f431b74764fc2bd2a67e0fed96061",
+        "outputIndex": 0
+      },
+      "registryRef": {
+        "txHash": "2f4858a9ecc263faf228aaee3076571a123f431b74764fc2bd2a67e0fed96061",
+        "outputIndex": 1
+      },
+      "cborHexRef": {
+        "txHash": "2f4858a9ecc263faf228aaee3076571a123f431b74764fc2bd2a67e0fed96061",
+        "outputIndex": 2
+      },
+      "upgradeConfigRef": {
+        "txHash": "2f4858a9ecc263faf228aaee3076571a123f431b74764fc2bd2a67e0fed96061",
+        "outputIndex": 3
+      }
+    },
+    "upgradeKeyHash": "d691928e0b163f3f0a67d1a01a6bc90e3bc86db4b6f3b37022320fd1",
+    "done": [
+      "stake:0a49ee809dfe7ae7ff844ff737411a441dd0e510abf8ffb25cecdcc7",
+      "stake:004873bf34d7108a656e12400d306799ec9d62c8becea485715d17ed",
+      "stake:8877e76d202a1c9db4744f2258a938a06bacbb3ce2c8e230d63628fa",
+      "stake:9ccd0abaac7504ea1a85f8b83e8e950c8a7d72aaaf8137c3007a1042",
+      "stake:97f82e47c165dcf77799d2465f085bc0b7e53b2db640b5587f3761e9",
+      "stake:7f6b208174a2d0013dc8f63e6db889c66b0b0937f4011dab692b5b64",
+      "origin",
+      "template",
+      "upgrade-config",
+      "protocol-params"
+    ]
+  },
+  "policyId": "b9ae840e75f762e1b73b5ffc2b9d53644ef79098310ffd45a94be2e0",
+  "plbHash": "cbae91536ec5509b20e766da08f20ebb644613d46e71b997bbe97391",
+  "stakeRegistered": [
+    "a16b4ebb473a95b9ba8b7dd357917740034e1830c530a56065f4d7ac",
+    "4399e3fbcb4a3d56ffb9dd7c64e33c3a4d92c2d452dff3f5ff2cd52c",
+    "52cf8abe73d9dbbd82a2f28f943a32ce8b63493efe5ad604ffe65f45"
+  ],
+  "registerTx": "60249c8700c518d555c01ef7b58af8e801cff35132624a7fd0244327f90228cb",
+  "referenceScripts": {
+    "programmableLogicBase": {
+      "txHash": "3a942a6746914dae0855166d8fa108945c53d342641a748e56170e94c2bb13e2",
+      "outputIndex": 0
+    },
+    "programmableLogicGlobal": {
+      "txHash": "05453a7d0c0bb5222e0e0617a1211f8bae92d213c3bc4ea961b81b5b14e94031",
+      "outputIndex": 0
+    },
+    "thirdParty": {
+      "txHash": "7bbee16d1ecb072846e8d37277d877aa577afe004b42e39bbfeb90a92ef0bece",
+      "outputIndex": 0
+    },
+    "issuanceLogic": {
+      "txHash": "6fe19642580dbfc9baab44329365d93a30bcc4eda5daf50a53c98135b6e09cde",
+      "outputIndex": 0
+    },
+    "issuanceMint": {
+      "txHash": "750a90e95c2e955fb071118ecd7b1a6ddf1e520bd37def1990a2c61208a58642",
+      "outputIndex": 0
+    },
+    "mintingLogic": {
+      "txHash": "7f58e41fb652c741a0002e8598b710c9d7144afc8894311a68d853ad2939d63f",
+      "outputIndex": 0
+    },
+    "thirdPartyLogic": {
+      "txHash": "19cecaf45aa9ab626a3278785b144f8418885fc77aa4253571255ccfb0e60bfa",
+      "outputIndex": 0
+    }
+  }
+}

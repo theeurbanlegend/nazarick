@@ -25,7 +25,7 @@ import {
   User,
 } from '../../database/entities';
 import { AppConfig } from '../../config/app-config.service';
-import { ChainAnchoringService } from '../chain/chain-anchoring.service';
+import { LedgerAnchoring } from '../chain/ledger-anchoring';
 import { loadSeedFixture, SeedFixture } from './seed-fixture';
 
 export interface SeedResult {
@@ -43,7 +43,7 @@ export interface SeedResult {
 export class DevService {
   constructor(
     private readonly dataSource: DataSource,
-    private readonly anchoring: ChainAnchoringService,
+    private readonly anchoring: LedgerAnchoring,
     private readonly config: AppConfig,
   ) {}
 

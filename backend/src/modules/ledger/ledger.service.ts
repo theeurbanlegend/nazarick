@@ -78,6 +78,18 @@ export class LedgerService {
     return map.get(membershipId) ?? { ...EMPTY_BALANCE };
   }
 
+  /** What the chain should hold for a membership: the sum of its CONFIRMED events. */
+  async confirmedBalance(membershipId: string): Promise<number> {
+    const [row]: { balance: string }[] = await this.events.manager.query(
+      `SELECT COALESCE(SUM(e.points_delta), 0) AS balance
+       FROM loyalty_events e
+       JOIN chain_transactions ct ON ct.loyalty_event_id = e.id
+       WHERE e.membership_id = $1 AND ct.status = $2`,
+      [membershipId, ChainStatus.CONFIRMED],
+    );
+    return Number(row.balance);
+  }
+
   /**
    * Balances as checkpoint `epoch` commits them: every event confirmed at or
    * before it (and confirmed events that predate checkpoints), plus, while a

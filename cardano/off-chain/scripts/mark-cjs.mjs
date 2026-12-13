@@ -1,4 +1,4 @@
-// dist/cjs holds the CommonJS build of the "./ledger" subpath. The package is
+// dist/cjs holds the CommonJS build of the "./ledger" and "./points" subpaths. The package is
 // "type": "module", so that folder needs its own marker for Node and TypeScript.
 import { writeFileSync } from "node:fs";
 

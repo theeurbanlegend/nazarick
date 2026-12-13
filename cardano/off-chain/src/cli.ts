@@ -1,34 +1,31 @@
-import { getBundledValidators, hasBundledBlueprint } from "./contract.js";
+import { bundledBlueprint, findSettingsUtxo, findValidator, hasBundledBlueprint } from "./chain.js";
 import {
-  createGiftCardContractFromEnv,
+  type ChainEnv,
   createWalletFromEnv,
-  DEPLOYMENT_FILE,
-  type GiftCardEnv,
   ledgerDeploymentFile,
-  loadDeployment,
   loadEnv,
   loadLedgerDeployment,
+  loadTokenDeployment,
   resolveNetwork,
-  saveDeployment,
   saveLedgerDeployment,
+  saveTokenDeployment,
+  tokenDeployed,
+  tokenDeploymentFile,
   topupOnDevnet,
   waitForTx,
-  waitUntil,
 } from "./node.js";
 import { buildInitTx, launchIssuerSettings, LedgerCheckpoints } from "./ledger-chain.js";
-import { chainTime, launchSettings, settingsRefFor } from "./settings.js";
+import { deployCore, registerScriptStake } from "./cip113-core/deploy.js";
+import { BATCH_SCRIPTS, PointsBatches } from "./points-chain.js";
+import { chainTime, settingsRefFor } from "./settings.js";
 
-// Runnable entry point for `just dev` / `npm start` and the Settings and gift
-// card commands. It submits real transactions when the blueprint is bundled and
-// the required environment variables are present, and degrades to guidance
-// otherwise. The blueprint is bundled from ../blueprint/plutus.json before this
-// runs (the npm "pre" hooks call scripts/bundle-blueprint.mjs).
+// Runnable entry point for `just dev` / `npm start` and the ledger commands. It
+// submits real transactions when the blueprint is bundled and the required
+// environment variables are present, and degrades to guidance otherwise. The
+// blueprint is bundled from ../blueprint/plutus.json before this runs (the npm
+// "pre" hooks call scripts/bundle-blueprint.mjs).
 //
-//   npm start                                 # status: blueprint + env + settings
-//   npx tsx src/cli.ts settings-init [delayMs] # launch the Settings instance
-//   npx tsx src/cli.ts pause | unpause         # propose + apply the pause flag
-//   npx tsx src/cli.ts create <name> <lovelace>
-//   npx tsx src/cli.ts redeem <createTxHash>
+//   npm start                                   # status: blueprint, env, ledger
 //   npx tsx src/cli.ts ledger-deploy [delayMs]  # issuer Settings, init, reference script
 //   npx tsx src/cli.ts ledger-status            # the deployed ledger's on-chain header
 
@@ -41,10 +38,9 @@ async function printStatus(): Promise<void> {
     return;
   }
 
-  const { giftCard, redeem } = getBundledValidators();
+  const checkpoint = findValidator(bundledBlueprint!, "checkpoint.mint");
   console.log("Bundled on-chain blueprint:");
-  console.log(`  gift_card (mint):  ${giftCard.length} hex chars`);
-  console.log(`  redeem    (spend): ${redeem.length} hex chars`);
+  console.log(`  checkpoint (mint + spend): ${checkpoint.length} hex chars`);
   console.log("");
 
   const env = loadEnv();
@@ -54,26 +50,20 @@ async function printStatus(): Promise<void> {
     return;
   }
 
-  const deployment = loadDeployment();
-  if (deployment === null) {
-    console.log("Environment ready. No Settings instance yet; launch one with:");
-    console.log("  npx tsx src/cli.ts settings-init");
+  const path = ledgerDeploymentFile(env.env);
+  const record = loadLedgerDeployment(path);
+  if (record?.ledger === undefined) {
+    console.log(`Environment ready. No ledger deployed on ${env.env.network} yet; deploy one with:`);
+    console.log("  npx tsx src/cli.ts ledger-deploy");
     return;
   }
-  const { settings } = await createGiftCardContractFromEnv({ env: env.env, deployment });
-  try {
-    const state = await settings.read();
-    console.log(`Settings: pause_protocol = ${state.paused}`);
-    if (state.pending) {
-      const at = new Date(state.pending.applyAfter).toISOString();
-      console.log(`  pending: pause_protocol = ${state.pending.paused} (apply after ${at})`);
-    }
-  } catch (err) {
-    console.log(err instanceof Error ? err.message : String(err));
-  }
+  console.log(`Ledger on ${env.env.network} (${path}):`);
+  console.log(`  thread policy id: ${record.policyId}`);
+  console.log(`  state address:    ${record.scriptAddress}`);
+  console.log("Read its current header with:  npx tsx src/cli.ts ledger-status");
 }
 
-function requireEnv(): GiftCardEnv {
+function requireEnv(): ChainEnv {
   if (!hasBundledBlueprint()) {
     throw new Error(
       "No blueprint bundled. Build on-chain first: " +
@@ -88,123 +78,6 @@ function requireEnv(): GiftCardEnv {
     );
   }
   return env.env;
-}
-
-async function connect() {
-  const env = requireEnv();
-  const deployment = loadDeployment();
-  if (deployment === null) {
-    throw new Error(
-      `No Settings instance (${DEPLOYMENT_FILE} missing). Launch one first: ` +
-        "npx tsx src/cli.ts settings-init",
-    );
-  }
-  return createGiftCardContractFromEnv({ env, deployment });
-}
-
-async function settingsInit(applyDelay: number): Promise<void> {
-  const env = requireEnv();
-  const { wallet, provider } = await createWalletFromEnv(env);
-
-  // On a local devnet, top the wallet up from the faucet so a fresh wallet has
-  // funds + collateral. Amount is in ADA. No-op (and not needed) on Blockfrost.
-  const address = await wallet.getChangeAddress();
-  if (await topupOnDevnet(provider, address, "10000")) {
-    console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
-  }
-
-  const { built, deployment } = await launchSettings({
-    provider,
-    wallet,
-    network: await resolveNetwork(env, provider),
-    applyDelay,
-  });
-  await built.sign();
-  await built.submit();
-  const { txHash } = built;
-  await waitForTx(provider, txHash, address);
-  saveDeployment(deployment);
-
-  console.log("Settings launched with pause_protocol = false.");
-  console.log(`  tx: ${txHash}`);
-  console.log(`  saved to ${DEPLOYMENT_FILE}; gift cards are bound to it.`);
-}
-
-async function setPaused(paused: boolean): Promise<void> {
-  const { settings, provider, wallet } = await connect();
-  const address = await wallet.getChangeAddress();
-
-  // The settings validator rejects a proposal that doesn't change the value.
-  const state = await settings.read();
-  if (state.paused === paused && state.pending === null) {
-    console.log(`Already pause_protocol = ${paused}; nothing to do.`);
-    return;
-  }
-
-  let applyAfter: number;
-  if (state.pending?.paused === paused) {
-    applyAfter = state.pending.applyAfter;
-    console.log(`pause_protocol = ${paused} is already proposed; applying it.`);
-  } else {
-    const proposal = await settings.proposePaused(paused);
-    await proposal.built.sign();
-    await proposal.built.submit();
-    const proposeTx = proposal.built.txHash;
-    console.log(`Proposed pause_protocol = ${paused}.`);
-    console.log(`  tx: ${proposeTx}`);
-    await waitForTx(provider, proposeTx, address);
-    applyAfter = proposal.applyAfter;
-  }
-
-  console.log(`Waiting until ${new Date(applyAfter).toISOString()} to apply it…`);
-  await waitUntil(provider, applyAfter);
-
-  const apply = await settings.apply();
-  await apply.sign();
-  await apply.submit();
-  const applyTx = apply.txHash;
-  await waitForTx(provider, applyTx, address);
-  console.log(`Applied: pause_protocol = ${paused}.`);
-  console.log(`  tx: ${applyTx}`);
-}
-
-async function create(tokenName: string, lovelace: string): Promise<void> {
-  const { contract, wallet, provider } = await connect();
-
-  const address = await wallet.getChangeAddress();
-  const topped = await topupOnDevnet(provider, address, "10000"); // 10,000 ADA
-  if (topped) console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
-
-  const built = await contract.createGiftCard(tokenName, { lovelace: BigInt(lovelace) });
-  await built.sign(); // the wallet signs
-  await built.submit();
-  const { txHash } = built;
-  await waitForTx(provider, txHash, address);
-
-  console.log(`Gift card "${tokenName}" created.`);
-  console.log(`  tx: ${txHash}`);
-  console.log("Redeem it with:");
-  console.log(`  npx tsx src/cli.ts redeem ${txHash}`);
-}
-
-async function redeem(createTxHash: string): Promise<void> {
-  const { contract, provider, wallet } = await connect();
-
-  const giftCardUtxo = await contract.getGiftCardUtxo(createTxHash);
-  if (giftCardUtxo === undefined) {
-    throw new Error(
-      `No gift-card UTxO (output with an inline datum) found in tx ${createTxHash}.`,
-    );
-  }
-
-  const built = await contract.redeemGiftCard(giftCardUtxo);
-  await built.sign();
-  await built.submit();
-  const { txHash } = built;
-  await waitForTx(provider, txHash, await wallet.getChangeAddress());
-
-  console.log("Gift card redeemed; assets released to your wallet.");
-  console.log(`  tx: ${txHash}`);
 }
 
 /**
@@ -275,6 +148,147 @@ async function ledgerDeploy(applyDelay: number): Promise<void> {
   console.log(`  issuer key hash:  ${record.settings.authKeyHash}`);
 }
 
+/**
+ * Deploys the points token (cardano/spec/loyalty-points.md §9): the CIP-113
+ * core, the module's stake registrations and registry node, and the reference
+ * scripts every batch reads. It reuses the issuer's Settings when the ledger
+ * deploy already launched one. Each step is recorded as soon as it lands, so a
+ * failed run resumes.
+ */
+async function pointsDeploy(): Promise<void> {
+  const env = requireEnv();
+  const { wallet, provider } = await createWalletFromEnv(env);
+  const network = await resolveNetwork(env, provider);
+  const address = await wallet.getChangeAddress();
+  const path = tokenDeploymentFile(env);
+  const input = { provider, wallet, network };
+  for (let i = 0; i < 5; i++) {
+    if (!(await topupOnDevnet(provider, address, "10000"))) break;
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+
+  let record = loadTokenDeployment(path);
+  if (record === null) {
+    let settings = loadLedgerDeployment(ledgerDeploymentFile(env))?.settings;
+    // A devnet's ledger record outlives the devnet it was made on.
+    if (settings && !(await findSettingsUtxo(provider, settingsRefFor(settings, env.networkId)))) {
+      settings = undefined;
+    }
+    if (settings === undefined) {
+      const launch = await launchIssuerSettings(input);
+      await launch.built.sign();
+      await launch.built.submit();
+      await waitForTx(provider, launch.built.txHash, address);
+      settings = launch.deployment;
+      console.log(`Issuer Settings launched: ${launch.built.txHash}`);
+    } else {
+      console.log(`Reusing the issuer Settings of ${ledgerDeploymentFile(env)}.`);
+    }
+    record = { network: env.network, settings };
+    saveTokenDeployment(record, path);
+  }
+  const save = (changes: Partial<NonNullable<typeof record>>) => {
+    record = { ...record!, ...changes };
+    saveTokenDeployment(record, path);
+  };
+
+  // Steps already recorded are skipped, so this only checks a finished core.
+  const deployed = await deployCore({
+    ...input,
+    record: record.core,
+    onProgress: (core) => {
+      save({ core });
+      console.log(`Core: ${core.done.length} steps done`);
+    },
+  });
+  save({ core: deployed.record });
+
+  const settings = settingsRefFor(record.settings, env.networkId);
+  const tokenOf = () =>
+    new PointsBatches({
+      ...input,
+      deployment: { core: record!.core!, settings, referenceScripts: record!.referenceScripts },
+    });
+  let token = tokenOf();
+  save({ policyId: token.module.policyId, plbHash: token.core.programmableLogicBaseCred.hash });
+
+  for (const hash of [
+    token.module.mintingLogicHash,
+    token.module.thirdPartyLogicHash,
+    token.module.transferLogicHash,
+  ]) {
+    if (record.stakeRegistered?.includes(hash)) continue;
+    const txHash = await registerScriptStake(input, hash);
+    save({ stakeRegistered: [...(record.stakeRegistered ?? []), hash] });
+    console.log(`Logic script ${hash.slice(0, 12)}… registered: ${txHash ?? "already on chain"}`);
+  }
+
+  if (record.registerTx === undefined) {
+    const existing = await token.registryNode();
+    let txHash = existing?.input.txHash;
+    if (txHash === undefined) {
+      const built = await token.buildRegisterTx();
+      await built.sign();
+      await built.submit();
+      await waitForTx(provider, built.txHash, address);
+      txHash = built.txHash;
+    }
+    save({ registerTx: txHash });
+    console.log(`Token registered: ${txHash}`);
+  }
+
+  for (const name of BATCH_SCRIPTS) {
+    if (record.referenceScripts?.[name] !== undefined) continue;
+    const built = await token.buildReferenceScriptTx(name);
+    await built.sign();
+    await built.submit();
+    await waitForTx(provider, built.txHash, address);
+    const index = (await provider.fetchUTxOs(built.txHash)).find((u) => u.output.scriptRef)!.input.outputIndex;
+    save({ referenceScripts: { ...record.referenceScripts, [name]: { txHash: built.txHash, outputIndex: index } } });
+    console.log(`Reference script ${name}: ${built.txHash}#${index}`);
+  }
+  token = tokenOf();
+
+  console.log("");
+  console.log(`Points token deployed on ${env.provider.kind === "yaci" ? "devnet" : env.network}; recorded in ${path}.`);
+  console.log(`  points policy id: ${token.module.policyId}`);
+  console.log(`  PLB script hash:  ${token.core.programmableLogicBaseCred.hash}`);
+  console.log(`  Settings NFT:     ${settings.policyId}${settings.tokenName} at ${settings.address}`);
+  console.log(`  issuer key hash:  ${record.settings.authKeyHash}`);
+}
+
+/** Prints the deployed token, and one position when given an owner and a campaign tag. */
+async function pointsStatus(owner?: string, campaignTag?: string): Promise<void> {
+  const env = requireEnv();
+  const record = loadTokenDeployment(tokenDeploymentFile(env));
+  if (!tokenDeployed(record)) {
+    throw new Error("No points token deployed on this network. Run: npx tsx src/cli.ts points-deploy");
+  }
+  const { wallet, provider } = await createWalletFromEnv(env);
+  const network = await resolveNetwork(env, provider);
+  const token = new PointsBatches({
+    provider,
+    wallet,
+    network,
+    deployment: {
+      core: record.core,
+      settings: settingsRefFor(record.settings, env.networkId),
+      referenceScripts: record.referenceScripts,
+    },
+  });
+  console.log(`Points token on ${env.network}:`);
+  console.log(`  points policy id: ${token.module.policyId}`);
+  console.log(`  registry node:    ${(await token.registryNode())?.input.txHash ?? "missing"}`);
+  if (owner !== undefined && campaignTag !== undefined) {
+    const position = await token.readHolding(owner, campaignTag);
+    console.log(
+      position === null
+        ? "  no position for that owner and campaign"
+        : `  position: ${position.points} points at ${position.utxo.input.txHash}#${position.utxo.input.outputIndex}`,
+    );
+  }
+}
+
 async function ledgerStatus(): Promise<void> {
   const env = requireEnv();
   const record = loadLedgerDeployment(ledgerDeploymentFile(env));
@@ -297,32 +311,6 @@ async function main(): Promise<void> {
     case "status":
       await printStatus();
       break;
-    case "settings-init": {
-      const delay = Number(args[0] ?? "0");
-      if (!Number.isSafeInteger(delay) || delay < 0) {
-        throw new Error("usage: settings-init [applyDelayMs]");
-      }
-      await settingsInit(delay);
-      break;
-    }
-    case "pause":
-      await setPaused(true);
-      break;
-    case "unpause":
-      await setPaused(false);
-      break;
-    case "create":
-      if (args.length < 2) {
-        throw new Error("usage: create <tokenName> <lovelace>");
-      }
-      await create(args[0]!, args[1]!);
-      break;
-    case "redeem":
-      if (args.length < 1) {
-        throw new Error("usage: redeem <createTxHash>");
-      }
-      await redeem(args[0]!);
-      break;
     case "ledger-deploy": {
       const delay = Number(args[0] ?? "0");
       if (!Number.isSafeInteger(delay) || delay < 0) {
@@ -334,10 +322,15 @@ async function main(): Promise<void> {
     case "ledger-status":
       await ledgerStatus();
       break;
+    case "points-deploy":
+      await pointsDeploy();
+      break;
+    case "points-status":
+      await pointsStatus(args[0], args[1]);
+      break;
     default:
       throw new Error(
-        `Unknown command "${command}". ` +
-          "Use: status | settings-init | pause | unpause | create | redeem | ledger-deploy | ledger-status",
+        `Unknown command "${command}". Use: status | ledger-deploy | ledger-status | points-deploy | points-status`,
       );
   }
 }

@@ -23,11 +23,12 @@ import { launchParts } from "@contracts-library/meshjs";
 import {
   findSettingsUtxo,
   findValidator,
-  type GiftCardProvider,
+  type OutRef,
+  type TxProvider,
   LANGUAGE_VERSION,
   type SettingsRef,
   bundledBlueprint,
-} from "./contract.js";
+} from "./chain.js";
 import {
   type CheckpointHeader,
   decodeHeaderDatum,
@@ -53,8 +54,6 @@ export const VALIDITY_LEAD_MS = 30_000;
  */
 export const CHECKPOINT_TTL_MS = 300_000;
 
-export type OutRef = { txHash: string; outputIndex: number };
-
 /** Everything that fixes one ledger's state UTxO. Persist it after init. */
 export type LedgerDeployment = {
   /** The UTxO the init transaction spent: it makes the thread token one-shot. */
@@ -77,7 +76,7 @@ export type LedgerScript = {
 };
 
 export type LedgerInput = {
-  provider: GiftCardProvider;
+  provider: TxProvider;
   network: NetworkInput;
   /** The issuer: pays, signs, and is the key the Settings datum names. */
   wallet: TxWallet;

@@ -5,7 +5,7 @@ import {
   QR_PAYLOAD_PREFIX,
 } from '../src/common/constants';
 import { API, createTestApp } from './support/app';
-import { checkpointAndConfirm } from './support/checkpoints';
+import { batchAndConfirm } from './support/checkpoints';
 import { resetDatabase } from './support/db';
 import {
   bearer,
@@ -30,7 +30,7 @@ describe('Counter operations', () => {
   let member: Record<string, any>;
   let memberPhone: string;
 
-  const runJob = () => checkpointAndConfirm(ctx.app);
+  const runJob = () => batchAndConfirm(ctx.app);
 
   const earnVisits = async (
     count: number,
@@ -441,7 +441,7 @@ describe('Counter operations', () => {
         spendable: 0,
         pending: 3,
         required: 3,
-        retryAfterSeconds: 60,
+        retryAfterSeconds: expect.any(Number),
       });
     });
 

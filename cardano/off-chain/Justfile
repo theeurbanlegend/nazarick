@@ -1,5 +1,6 @@
-# Off-chain component (MeshJS + contracts-library, beta) — GiftCard gated by
-# the Settings protocol's pause flag
+# Off-chain component (MeshJS + contracts-library, beta) — the checkpoint
+# ledger's transactions, trees and proofs; the issuer key lives in a Settings
+# instance
 # Part of nazarick
 #
 # @meshsdk/core is pinned exactly in package.json, within the Mesh 2 peer
@@ -26,30 +27,9 @@ build: _install
 test: _install
     @npm run --silent test
 
-# Status: the loaded blueprint, env readiness and the current Settings value.
+# Status: the loaded blueprint, env readiness and the deployed ledger.
 dev: _install
     npm run start
-
-# Launch the Settings instance (pause_protocol = false), owned by your wallet's
-# key, and save it to settings.json. Gift cards are bound to it. <delay> is the
-# minimum ms between proposing a change and applying it.
-settings-init delay="0": _install
-    npx tsx src/cli.ts settings-init {{delay}}
-
-# Pause the protocol: propose pause_protocol = true, then apply it.
-pause: _install
-    npx tsx src/cli.ts pause
-
-# Unpause the protocol: propose pause_protocol = false, then apply it.
-unpause: _install
-    npx tsx src/cli.ts unpause
-
-# Create a gift card: mint a token and lock <lovelace> at the script address.
-# Submits to the local devnet if one is running (INDEXER_URL in ../.env), else
-# to Demeter (needs DEMETER_API_KEY). Needs MNEMONIC either way — see
-# .env.example.
-create token lovelace: _install
-    npx tsx src/cli.ts create {{token}} {{lovelace}}
 
 # Deploy the checkpoint ledger: the issuer's Settings, the init and the
 # reference script, recorded in deployments/ledger.<network>.json. Resumes a
@@ -61,10 +41,16 @@ ledger-deploy delay="0": _install
 ledger-status: _install
     npx tsx src/cli.ts ledger-status
 
-# Redeem the gift card produced by the create transaction <txhash>. Fails while
-# the protocol is paused.
-redeem txhash: _install
-    npx tsx src/cli.ts redeem {{txhash}}
+# Deploy the points token: the CIP-113 core, the module's registration and the
+# reference scripts, recorded in deployments/tokens.<network>.json. Reuses the
+# issuer's Settings of a deployed ledger. Resumes a deploy that stopped part-way.
+points-deploy: _install
+    npx tsx src/cli.ts points-deploy
+
+# Print the deployed points token, and one position when given its owner
+# credential and campaign tag (hex).
+points-status owner="" tag="": _install
+    npx tsx src/cli.ts points-status {{owner}} {{tag}}
 
 clean:
     @rm -rf node_modules dist

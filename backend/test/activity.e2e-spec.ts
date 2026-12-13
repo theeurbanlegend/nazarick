@@ -6,7 +6,7 @@ import {
   PAGINATION,
 } from '../src/common/constants';
 import { API, createTestApp } from './support/app';
-import { checkpointAndConfirm } from './support/checkpoints';
+import { batchAndConfirm } from './support/checkpoints';
 import { resetDatabase } from './support/db';
 import {
   bearer,
@@ -23,7 +23,7 @@ describe('Activity, overview and customer views', () => {
   let ctx: Awaited<ReturnType<typeof createTestApp>>;
   let merchant: Awaited<ReturnType<typeof registerMerchant>>;
 
-  const runJob = () => checkpointAndConfirm(ctx.app);
+  const runJob = () => batchAndConfirm(ctx.app);
 
   const overview = async (token: string, campaignId?: string) => {
     const res = await ctx.http

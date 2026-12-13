@@ -30,6 +30,7 @@ import {
 } from '../../database/repositories';
 import { AppConfig } from '../../config/app-config.service';
 import { LedgerService } from '../ledger/ledger.service';
+import { LedgerAnchoring } from './ledger-anchoring';
 
 class SubmitTimeoutError extends Error {}
 
@@ -85,7 +86,7 @@ type BuildOutcome =
  * once the one in flight has confirmed or failed.
  */
 @Injectable()
-export class ChainAnchoringService {
+export class ChainAnchoringService extends LedgerAnchoring {
   private readonly logger = new Logger(ChainAnchoringService.name);
   private queue: Promise<unknown> = Promise.resolve();
   private readonly expressWanted = new Set<string>();
@@ -98,7 +99,9 @@ export class ChainAnchoringService {
     private readonly ledger: LedgerService,
     private readonly dataSource: DataSource,
     private readonly config: AppConfig,
-  ) {}
+  ) {
+    super();
+  }
 
   /** One job tick: move the checkpoint in flight along, then commit the next one if it is due. */
   runOnce(now = new Date()): Promise<void> {
@@ -141,6 +144,14 @@ export class ChainAnchoringService {
       await this.commit(now, this.takeExpressWanted());
       return CHECKPOINT.EXPRESS_RETRY_AFTER_SECONDS;
     });
+  }
+
+  confirmingRetryAfter(
+    businessId: string,
+    membershipId: string,
+    now = new Date(),
+  ): Promise<number> {
+    return this.requestExpress(businessId, membershipId, now);
   }
 
   secondsToNextWindow(now = new Date()): number {

@@ -45,7 +45,7 @@ import {
   MembershipRepository,
 } from '../../database/repositories';
 import { AppConfig } from '../../config/app-config.service';
-import { ChainAnchoringService } from '../chain/chain-anchoring.service';
+import { LedgerAnchoring } from '../chain/ledger-anchoring';
 import { LedgerService } from '../ledger/ledger.service';
 import {
   EarnRequestDto,
@@ -65,7 +65,7 @@ export class LoyaltyService {
     private readonly customers: CustomerRepository,
     private readonly memberships: MembershipRepository,
     private readonly ledger: LedgerService,
-    private readonly anchoring: ChainAnchoringService,
+    private readonly anchoring: LedgerAnchoring,
     private readonly config: AppConfig,
   ) {}
 
@@ -167,7 +167,7 @@ export class LoyaltyService {
     });
     if (outcome.confirming) {
       // Outside the transaction: the membership lock must not wait on the chain.
-      const retryAfterSeconds = await this.anchoring.requestExpress(
+      const retryAfterSeconds = await this.anchoring.confirmingRetryAfter(
         actor.businessId,
         membership.id,
       );

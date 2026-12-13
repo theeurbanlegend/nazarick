@@ -1,5 +1,6 @@
 import { BusinessRepository } from './business.repository';
 import { CampaignRepository } from './campaign.repository';
+import { ChainBatchRepository } from './chain-batch.repository';
 import { ChainTransactionRepository } from './chain-transaction.repository';
 import { CheckpointRepository } from './checkpoint.repository';
 import { CustomerRepository } from './customer.repository';
@@ -12,6 +13,7 @@ import { UserRepository } from './user.repository';
 export {
   BusinessRepository,
   CampaignRepository,
+  ChainBatchRepository,
   ChainTransactionRepository,
   CheckpointRepository,
   CustomerRepository,
@@ -31,6 +33,7 @@ export const REPOSITORIES = [
   LoyaltyEventRepository,
   ChainTransactionRepository,
   CheckpointRepository,
+  ChainBatchRepository,
   RedemptionRepository,
   IdempotencyRecordRepository,
 ];

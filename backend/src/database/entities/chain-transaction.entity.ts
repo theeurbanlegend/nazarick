@@ -10,10 +10,11 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { ChainStatus, Network } from '../../common/types/enums';
+import { ChainBatch } from './chain-batch.entity';
 import { Checkpoint } from './checkpoint.entity';
 import { LoyaltyEvent } from './loyalty-event.entity';
 
-/** One event's view of its chain status: it mirrors the checkpoint that records the event. */
+/** One event's view of its chain status: it mirrors the batch (or checkpoint) that carries the event. */
 @Entity('chain_transactions')
 export class ChainTransaction {
   @PrimaryGeneratedColumn('uuid')
@@ -38,6 +39,17 @@ export class ChainTransaction {
   })
   @JoinColumn({ name: 'checkpoint_id' })
   checkpoint?: Checkpoint;
+
+  /** Null while the event waits for a batch, and for an event that needed no transaction. */
+  @Column({ type: 'uuid', nullable: true })
+  @Index()
+  batchId!: string | null;
+
+  @ManyToOne(() => ChainBatch, (batch) => batch.chainTransactions, {
+    onDelete: 'SET NULL',
+  })
+  @JoinColumn({ name: 'batch_id' })
+  batch?: ChainBatch;
 
   @Column({ type: 'enum', enum: Network, enumName: 'network' })
   network!: Network;

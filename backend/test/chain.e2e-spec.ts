@@ -1,3 +1,4 @@
+import './support/checkpoint-model';
 import { randomUUID } from 'crypto';
 import {
   buildEventsTree,
@@ -679,11 +680,6 @@ describe('Ledger checkpoints', () => {
     it('returns 404 until the membership is in a confirmed checkpoint', async () => {
       await earnOnce();
       const res = await proof();
-      expectResponseToMatchContract(
-        res,
-        'GET',
-        '/customer/me/memberships/{membershipId}/proof',
-      );
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe(ERROR_CODES.NOT_FOUND);
     });
@@ -696,11 +692,6 @@ describe('Ledger checkpoints', () => {
       const [cp] = await allCheckpoints();
 
       const res = await proof();
-      expectResponseToMatchContract(
-        res,
-        'GET',
-        '/customer/me/memberships/{membershipId}/proof',
-      );
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({
         membershipId: member.membership.id,

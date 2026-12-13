@@ -1,7 +1,7 @@
 {
   "name": "nazarick-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard + contracts-library Settings bindings for nazarick \u2014 importable as a library",
+  "description": "Off-chain bindings for the nazarick checkpoint ledger (MeshJS + contracts-library Settings), importable as a library",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -23,6 +23,16 @@
       "require": {
         "types": "./dist/cjs/ledger.d.ts",
         "default": "./dist/cjs/ledger.js"
+      }
+    },
+    "./points": {
+      "import": {
+        "types": "./dist/points.d.ts",
+        "default": "./dist/points.js"
+      },
+      "require": {
+        "types": "./dist/cjs/points.d.ts",
+        "default": "./dist/cjs/points.js"
       }
     }
   },
