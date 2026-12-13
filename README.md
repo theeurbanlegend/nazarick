@@ -14,23 +14,23 @@ Entry for the Cardano DevX Hackathon 2026. The repository started from a project
 
 ## Team
 
-| Name | Role |
-|---|---|
-| Bewton Maina | Backend / Contract Engineer |
-| Prudence Waithira | Frontend Engineer |
+| Name              | Role                        |
+| ----------------- | --------------------------- |
+| Bewton Maina      | Backend / Contract Engineer |
+| Prudence Waithira | Frontend Engineer           |
 
 ## What's here
 
-| Part | Where | What |
-|---|---|---|
-| Points module (Aiken) | `cardano/on-chain/validators/loyalty_points.ak` | Our CIP-113 module: only the issuer key held in the ContractsLibrary **Settings** UTxO can mint or burn; points can't move between customers; each position's change must match the mint or burn exactly; the membership token is minted once and never burned. Covered by `aiken check` tests and devnet end-to-end tests |
-| Off-chain (MeshJS) | `cardano/off-chain/` | Batch builder, holding reader and CIP-113 core deployment, using ContractsLibrary's `cip113/` helpers |
-| Backend | `backend/` | NestJS + PostgreSQL: the loyalty ledger, idempotent earn and redeem, batch anchoring to Cardano |
-| Frontend | `frontend/` | Next.js web app for merchants, staff and customers |
-| Product and API | `docs/JiraniPoints_PRD.md`, `docs/api/openapi.yaml` | Requirements, business model and the API contract |
-| Preprod deployment | `cardano/off-chain/deployments/tokens.preprod.json` | Policy ID, scripts and reference UTxOs; see "Loyalty points token → Deployed on preprod" below |
+| Part                  | Where                                               | What                                                                                                                                                                                                                                                                                                                       |
+| --------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Points module (Aiken) | `cardano/on-chain/validators/loyalty_points.ak`     | Our CIP-113 module: only the issuer key held in the ContractsLibrary **Settings** UTxO can mint or burn; points can't move between customers; each position's change must match the mint or burn exactly; the membership token is minted once and never burned. Covered by `aiken check` tests and devnet end-to-end tests |
+| Off-chain (MeshJS)    | `cardano/off-chain/`                                | Batch builder, holding reader and CIP-113 core deployment, using ContractsLibrary's `cip113/` helpers                                                                                                                                                                                                                      |
+| Backend               | `backend/`                                          | NestJS + PostgreSQL: the loyalty ledger, idempotent earn and redeem, batch anchoring to Cardano                                                                                                                                                                                                                            |
+| Frontend              | `frontend/`                                         | Next.js web app for merchants, staff and customers                                                                                                                                                                                                                                                                         |
+| Product and API       | `docs/JiraniPoints_PRD.md`, `docs/api/openapi.yaml` | Requirements, business model and the API contract                                                                                                                                                                                                                                                                          |
+| Preprod deployment    | `cardano/off-chain/deployments/tokens.preprod.json` | Policy ID, scripts and reference UTxOs; see "Loyalty points token → Deployed on preprod" below                                                                                                                                                                                                                             |
 
-To run it, see [Run it](#run-it).
+To run it, see [Run it](#run-it). Try it live at [jiranipoints-web.onrender.com](https://jiranipoints-web.onrender.com/), or watch the [demo video](https://www.loom.com/share/8e2b6e88c637471d94c12ef1a660453e).
 
 ## Repository layout
 
@@ -84,11 +84,11 @@ Before the first run:
 
 `just backend` starts Postgres in Docker, applies the migrations and serves the API on `http://localhost:8081/api/v1`. It names any missing setting and stops. `just frontend` opens the web app on `http://localhost:3001`.
 
-| Command | Effect |
-|---|---|
-| `BATCH_MAX_AGE_MINUTES=2 just backend` | Points reach Cardano within about two minutes instead of a day |
-| `just seed` | Load the sample shop. It replaces the previous sample shop and creates its positions again, so run it once |
-| `PORT=…`, `FRONTEND_PORT=…` | Use other ports; set the same values for both commands |
+| Command                                | Effect                                                                                                     |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `BATCH_MAX_AGE_MINUTES=2 just backend` | Points reach Cardano within about two minutes instead of a day                                             |
+| `just seed`                            | Load the sample shop. It replaces the previous sample shop and creates its positions again, so run it once |
+| `PORT=…`, `FRONTEND_PORT=…`            | Use other ports; set the same values for both commands                                                     |
 
 To run the web app alone on in-browser sample data, with no backend and no chain:
 
@@ -100,11 +100,11 @@ just frontend-mock
 
 The API and the web app run on [Render](https://render.com) (defined in `render.yaml`), and the database on [Supabase](https://supabase.com). The chain is Cardano preprod.
 
-| Part | Address |
-|---|---|
-| Web app | https://<web-service>.onrender.com |
-| API | https://<api-service>.onrender.com/api/v1 |
-| API health | https://<api-service>.onrender.com/api/v1/health |
+| Part       | Address                                                                                                     |
+| ---------- | ----------------------------------------------------------------------------------------------------------- |
+| Web app    | [https://jiranipoints-web.onrender.com](https://jiranipoints-web.onrender.com/)                             |
+| API        | [https://jiranipoints-api.onrender.com/api/v1 ](https://jiranipoints-api.onrender.com/api/v1)               |
+| API health | [https://jiranipoints-api.onrender.com/api/v1/health ](https://jiranipoints-api.onrender.com/api/v1/health) |
 
 ## Quick Start
 
@@ -166,10 +166,10 @@ just -f cardano/off-chain/Justfile points-status   # the deployed token; add an 
 
 ### Costs (measured on a devnet with preprod's fee parameters)
 
-| Batch | Fee | Largest batch |
-|---|---|---|
-| Joins only | about 0.37 ADA + 0.022 per join | 70 (transaction size) |
-| Earns and redemptions on existing positions | about 0.51 ADA + 0.046 per position | 36 (script memory) |
+| Batch                                       | Fee                                 | Largest batch         |
+| ------------------------------------------- | ----------------------------------- | --------------------- |
+| Joins only                                  | about 0.37 ADA + 0.022 per join     | 70 (transaction size) |
+| Earns and redemptions on existing positions | about 0.51 ADA + 0.046 per position | 36 (script memory)    |
 
 Each position holds 1.5 ADA. Deploying cost about 104 ADA, 59 of it locked with the reference scripts.
 
@@ -177,20 +177,20 @@ Each position holds 1.5 ADA. Deploying cost about 104 ADA, 59 of it locked with 
 
 Recorded in [`cardano/off-chain/deployments/tokens.preprod.json`](cardano/off-chain/deployments/tokens.preprod.json). No canonical CIP-113 core exists on preprod, so this is our own deployment of IOG's core.
 
-| | |
-|---|---|
-| Points policy ID | `b9ae840e75f762e1b73b5ffc2b9d53644ef79098310ffd45a94be2e0` |
-| Position script hash (CIP-113 base) | `cbae91536ec5509b20e766da08f20ebb644613d46e71b997bbe97391` |
-| Token registration | `60249c8700c518d555c01ef7b58af8e801cff35132624a7fd0244327f90228cb` |
-| Settings NFT | policy `eb7164cbdb178213c3229ccb64b94b82ec1ef75098613a80583d2a43`, asset name `73657474696e6773` ("settings") |
-| Issuer key hash | `d691928e0b163f3f0a67d1a01a6bc90e3bc86db4b6f3b37022320fd1` |
-| Reference script `programmableLogicBase` | `3a942a6746914dae0855166d8fa108945c53d342641a748e56170e94c2bb13e2#0` |
-| Reference script `programmableLogicGlobal` | `05453a7d0c0bb5222e0e0617a1211f8bae92d213c3bc4ea961b81b5b14e94031#0` |
-| Reference script `thirdParty` | `7bbee16d1ecb072846e8d37277d877aa577afe004b42e39bbfeb90a92ef0bece#0` |
-| Reference script `issuanceLogic` | `6fe19642580dbfc9baab44329365d93a30bcc4eda5daf50a53c98135b6e09cde#0` |
-| Reference script `issuanceMint` | `750a90e95c2e955fb071118ecd7b1a6ddf1e520bd37def1990a2c61208a58642#0` |
-| Reference script `mintingLogic` | `7f58e41fb652c741a0002e8598b710c9d7144afc8894311a68d853ad2939d63f#0` |
-| Reference script `thirdPartyLogic` | `19cecaf45aa9ab626a3278785b144f8418885fc77aa4253571255ccfb0e60bfa#0` |
+|                                            |                                                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| Points policy ID                           | `b9ae840e75f762e1b73b5ffc2b9d53644ef79098310ffd45a94be2e0`                                                    |
+| Position script hash (CIP-113 base)        | `cbae91536ec5509b20e766da08f20ebb644613d46e71b997bbe97391`                                                    |
+| Token registration                         | `60249c8700c518d555c01ef7b58af8e801cff35132624a7fd0244327f90228cb`                                            |
+| Settings NFT                               | policy `eb7164cbdb178213c3229ccb64b94b82ec1ef75098613a80583d2a43`, asset name `73657474696e6773` ("settings") |
+| Issuer key hash                            | `d691928e0b163f3f0a67d1a01a6bc90e3bc86db4b6f3b37022320fd1`                                                    |
+| Reference script `programmableLogicBase`   | `3a942a6746914dae0855166d8fa108945c53d342641a748e56170e94c2bb13e2#0`                                          |
+| Reference script `programmableLogicGlobal` | `05453a7d0c0bb5222e0e0617a1211f8bae92d213c3bc4ea961b81b5b14e94031#0`                                          |
+| Reference script `thirdParty`              | `7bbee16d1ecb072846e8d37277d877aa577afe004b42e39bbfeb90a92ef0bece#0`                                          |
+| Reference script `issuanceLogic`           | `6fe19642580dbfc9baab44329365d93a30bcc4eda5daf50a53c98135b6e09cde#0`                                          |
+| Reference script `issuanceMint`            | `750a90e95c2e955fb071118ecd7b1a6ddf1e520bd37def1990a2c61208a58642#0`                                          |
+| Reference script `mintingLogic`            | `7f58e41fb652c741a0002e8598b710c9d7144afc8894311a68d853ad2939d63f#0`                                          |
+| Reference script `thirdPartyLogic`         | `19cecaf45aa9ab626a3278785b144f8418885fc77aa4253571255ccfb0e60bfa#0`                                          |
 
 The smoke test (`docs/api/smoke.sh`) passed against preprod: a join with two earns in [`16502575…`](https://preprod.cardanoscan.io/transaction/1650257504c6b3caac012fbb1fcc74aa89211dde5badd3ead7f42f3adb166201), and the redemption's burn in [`f42b0753…`](https://preprod.cardanoscan.io/transaction/f42b07533be6b156a250eda240bebfca095e85b153c57a444dec57c66e239761).
 
@@ -204,7 +204,7 @@ The smoke test (`docs/api/smoke.sh`) passed against preprod: a join with two ear
 
 ### Libraries: what was used, what is new
 
-- **[contracts-library](https://github.com/input-output-hk/contracts-library)** (IOG, beta). *Used:* the **Settings** validator for the issuer key, the CIP-113 redeemers and address helpers from `@contracts-library/meshjs`, and the **CIP-113 core scripts** and their deployment sequence, vendored from the library's end-to-end tests into `cardano/off-chain/src/cip113-core/` (Apache-2.0, attribution in that folder).
+- **[contracts-library](https://github.com/input-output-hk/contracts-library)** (IOG, beta). _Used:_ the **Settings** validator for the issuer key, the CIP-113 redeemers and address helpers from `@contracts-library/meshjs`, and the **CIP-113 core scripts** and their deployment sequence, vendored from the library's end-to-end tests into `cardano/off-chain/src/cip113-core/` (Apache-2.0, attribution in that folder).
 - **New in this repository:**
   - the three logic scripts of the points module (minting, third-party, transfer) and their tests;
   - the batch planner and transaction builder (`cardano/off-chain/src/points.ts`, `points-chain.ts`);
@@ -228,4 +228,5 @@ The active network is controlled by a single variable — `CARDANO_NETWORK` in `
 cp cardano/.env.example cardano/.env                              # CARDANO_NETWORK=preprod
 cp cardano/off-chain/.env.example cardano/off-chain/.env.local    # then fill in DEMETER_API_KEY and MNEMONIC
 ```
+
 To target a different network, edit that one line to `preview`, `preprod`, or `mainnet` and re-run your component's `just` task. Public networks also require a [Demeter](https://demeter.run) API key for that network (`DEMETER_API_KEY`), which goes in `cardano/off-chain/.env.local`. Both `cardano/.env` and `cardano/off-chain/.env.local` are gitignored; only the `.env.example` templates are committed.
