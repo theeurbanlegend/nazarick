@@ -1,4 +1,4 @@
-# JiraniPoints web app (Next.js). Runs on :3001 so the backend can keep :3000.
+# JiraniPoints web app (Next.js). Runs on :3001; the backend is on :8081.
 
 dev:
     npm run dev -- -p 3001

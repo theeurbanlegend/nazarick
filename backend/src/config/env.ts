@@ -19,8 +19,8 @@ const blankAsDefault = <T extends z.ZodType>(schema: T) =>
 
 export const envSchema = z.object({
   NODE_ENV: z.string().default('development'),
-  PORT: z.coerce.number().int().positive().default(3000),
-  FRONTEND_BASE_URL: z.url().default('http://localhost:5173'),
+  PORT: z.coerce.number().int().positive().default(8081),
+  FRONTEND_BASE_URL: z.url().default('http://localhost:3001'),
 
   DATABASE_URL: z.string().min(1),
 

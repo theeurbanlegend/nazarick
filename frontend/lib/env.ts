@@ -10,5 +10,5 @@ const rawBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
 
 export const env = {
   apiMode: (rawMode === "http" ? "http" : "mock") as ApiMode,
-  apiBaseUrl: (rawBaseUrl && rawBaseUrl.trim()) || "http://localhost:3000/api/v1",
+  apiBaseUrl: (rawBaseUrl && rawBaseUrl.trim()) || "http://localhost:8081/api/v1",
 } as const;
